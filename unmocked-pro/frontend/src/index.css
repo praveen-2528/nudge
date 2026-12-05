@@ -1,0 +1,399 @@
+:root {
+  /* Preserved for Exam UI (/test, /review, /quiz-duel) */
+  --bg-color: #0f172a;
+  --glass-bg: rgba(255, 255, 255, 0.07);
+  --glass-border: rgba(255, 255, 255, 0.15);
+  --glass-highlight: rgba(255, 255, 255, 0.2);
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --accent-color: #3b82f6;
+  --accent-hover: #2563eb;
+  --danger-color: #ef4444;
+}
+
+/* ========================================================= */
+/* NUDGE VISUAL SYSTEM (Applied to all non-exam pages)        */
+/* Palette: Sage, Warm Off-White, Charcoal Ink, Tomato CTA    */
+/* ========================================================= */
+body.nudge-match {
+  --background: #f7f5ed;
+  --bg-color: #f7f5ed;
+  --bg-main: #ffffff;
+  --foreground: #18221b;
+  --surface: #ffffff;
+  --surface-color: #ffffff;
+  --surface-raised: #f0ece1;
+  --surface-glass: rgba(255, 255, 255, 0.82);
+  --surface-header-glass: rgba(255, 255, 255, 0.86);
+  --glass-bg: rgba(255, 255, 255, 0.84);
+  --glass-highlight: #ffffff;
+  --glass-border: #e2ded4;
+  --card-border: #e2ded4;
+  --border: #e2ded4;
+  --border-subtle: #ede9e0;
+  --c-primary: #4e7355;
+  --warning-color: #b7791f;
+
+  --text-primary: #18221b;
+  --text-secondary: #536356;
+  --text-tertiary: #7f9183;
+
+  --sage: #4e7355;
+  --sage-muted: rgba(78, 115, 85, 0.12);
+  --sage-soft: rgba(78, 115, 85, 0.06);
+  --sage-border: rgba(78, 115, 85, 0.30);
+  --sage-hover: #406046;
+  --sage-light: #9db5a3;
+
+  --tomato: #e24a33;
+  --tomato-muted: rgba(226, 74, 51, 0.12);
+  --tomato-hover: #cc3e28;
+  --tomato-border: rgba(226, 74, 51, 0.30);
+
+  --accent-color: #4e7355;
+  --accent-hover: #406046;
+  --primary: #4e7355;
+  --primary-hover: #406046;
+  --cta-color: #e24a33;
+  --cta-hover: #cc3e28;
+  --success-color: #4e7355;
+  --danger-color: #e24a33;
+  --danger: #e24a33;
+  --warn: #b7791f;
+
+  --font-heading: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-main: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+
+  background-color: var(--background);
+  color: var(--text-primary);
+  font-family: var(--font-main);
+  min-height: 100vh;
+  background-image:
+    radial-gradient(circle at top right, rgba(78, 115, 85, 0.09), transparent 52%),
+    radial-gradient(circle at bottom left, rgba(226, 74, 51, 0.045), transparent 55%);
+  background-attachment: fixed;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+[data-theme='deepsage'] body.nudge-match {
+  --background: #121814;
+  --bg-color: #121814;
+  --bg-main: #1a221d;
+  --foreground: #f7f5ee;
+  --surface: #1a221d;
+  --surface-color: #1a221d;
+  --surface-raised: #232d26;
+  --c-primary: #6fa079;
+  --warning-color: #e0a343;
+  --surface-glass: rgba(26, 34, 29, 0.84);
+  --surface-header-glass: rgba(26, 34, 29, 0.88);
+  --glass-bg: rgba(26, 34, 29, 0.84);
+  --glass-highlight: #232d26;
+  --glass-border: #2c3930;
+  --card-border: #2c3930;
+  --border: #2c3930;
+  --border-subtle: #1e2821;
+
+  --text-primary: #f7f5ee;
+  --text-secondary: #a8bcad;
+  --text-tertiary: #738778;
+
+  --sage: #6fa079;
+  --sage-muted: rgba(111, 160, 121, 0.16);
+  --sage-soft: rgba(111, 160, 121, 0.09);
+  --sage-border: rgba(111, 160, 121, 0.34);
+  --sage-hover: #83b38c;
+  --sage-light: #b4ccbb;
+
+  --tomato: #ff573d;
+  --tomato-muted: rgba(255, 87, 61, 0.16);
+  --tomato-hover: #ff6f57;
+  --tomato-border: rgba(255, 87, 61, 0.34);
+
+  --accent-color: #6fa079;
+  --accent-hover: #83b38c;
+  --primary: #6fa079;
+  --primary-hover: #83b38c;
+  --cta-color: #ff573d;
+  --cta-hover: #ff6f57;
+  --success-color: #6fa079;
+  --danger-color: #ff573d;
+  --danger: #ff573d;
+  --warn: #e0a343;
+
+  background-image:
+    radial-gradient(circle at top right, rgba(111, 160, 121, 0.12), transparent 52%),
+    radial-gradient(circle at bottom left, rgba(255, 87, 61, 0.06), transparent 55%);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--bg-color);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  min-height: 100vh;
+}
+
+body.unmocked-exam-ui {
+  background-color: #0f172a;
+  color: #f8fafc;
+  background-image:
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E"),
+    radial-gradient(circle at top right, rgba(59, 130, 246, 0.15), transparent 50%),
+    radial-gradient(circle at bottom left, rgba(30, 58, 138, 0.2), transparent 60%);
+  background-attachment: fixed;
+}
+
+body.nudge-match ::selection {
+  background: var(--tomato);
+  color: #ffffff;
+}
+
+body.nudge-match :focus-visible {
+  outline: 2px solid var(--tomato);
+  outline-offset: 2px;
+}
+
+body.nudge-match ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+body.nudge-match ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+body.nudge-match ::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+body.nudge-match ::-webkit-scrollbar-thumb:hover {
+  background: var(--text-tertiary);
+}
+
+h1, h2, h3, h4, h5, h6, .geist-pixel {
+  font-family: 'Geist Pixel', system-ui, sans-serif;
+  letter-spacing: 0.02em;
+}
+
+body.nudge-match h1,
+body.nudge-match h2,
+body.nudge-match h3,
+body.nudge-match h4,
+body.nudge-match h5,
+body.nudge-match h6,
+body.nudge-match .geist-pixel {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  letter-spacing: -0.02em;
+  font-weight: 800;
+}
+
+/* Surface Panels & Cards */
+.glass-panel {
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.2);
+}
+
+body.nudge-match .glass-panel {
+  background: var(--surface-glass);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  box-shadow: 0 6px 24px rgba(24, 34, 27, 0.05);
+}
+
+.glass-card {
+  background: var(--glass-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+body.nudge-match .glass-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(24, 34, 27, 0.03);
+}
+
+.glass-card:hover {
+  transform: translateY(-4px);
+  background: var(--glass-highlight);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+body.nudge-match .glass-card:hover {
+  transform: translateY(-2px);
+  background: var(--surface);
+  border-color: var(--sage);
+  box-shadow: 0 8px 22px rgba(78, 115, 85, 0.10);
+}
+
+/* Base UI Elements */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 24px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  border: none;
+  text-decoration: none;
+}
+
+body.nudge-match .btn {
+  border-radius: 12px;
+  font-weight: 700;
+}
+
+.btn-primary {
+  background-color: var(--accent-color);
+  color: #ffffff;
+  box-shadow: 0 4px 14px 0 rgba(59, 130, 246, 0.4);
+}
+
+.btn-primary:hover {
+  background-color: var(--accent-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(59, 130, 246, 0.6);
+}
+
+body.nudge-match .btn-primary {
+  background-color: var(--sage);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(78, 115, 85, 0.22);
+}
+
+body.nudge-match .btn-primary:hover:not(:disabled) {
+  background-color: var(--sage-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(78, 115, 85, 0.28);
+}
+
+.btn-glass {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  color: var(--text-primary);
+  backdrop-filter: blur(4px);
+}
+
+.btn-glass:hover {
+  background: var(--glass-highlight);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+body.nudge-match .btn-glass {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  backdrop-filter: none;
+}
+
+body.nudge-match .btn-glass:hover:not(:disabled) {
+  background: var(--surface);
+  border-color: var(--sage);
+  color: var(--sage);
+}
+
+.input-field {
+  width: 100%;
+  padding: 12px 16px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-family: inherit;
+  outline: none;
+  transition: all 0.2s ease;
+}
+
+.input-field::placeholder {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.input-field:focus {
+  border-color: var(--accent-color);
+  background: rgba(255, 255, 255, 0.15);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.3);
+}
+
+body.nudge-match .input-field {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text-primary);
+}
+
+body.nudge-match .input-field::placeholder {
+  color: var(--text-tertiary);
+}
+
+body.nudge-match .input-field:focus {
+  background: var(--surface);
+  border-color: var(--sage);
+  box-shadow: 0 0 0 3px var(--sage-muted);
+}
+
+body.nudge-match .q-renderer {
+  --qr-text: var(--text-primary);
+  --qr-text-muted: var(--text-secondary);
+  --qr-card-bg: var(--surface-raised);
+  --qr-card-border: var(--border);
+  --qr-row-bg: var(--surface-raised);
+  --qr-accent: var(--sage);
+  --qr-accent-2: var(--tomato);
+  --qr-title: var(--sage);
+  --qr-capsule-bg: var(--sage-soft);
+  --qr-capsule-border: var(--sage-border);
+  --qr-direction-border: var(--sage-border);
+}
+
+.input-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+/* Animations */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Responsive Utilities */
+@media (max-width: 768px) {
+  body.nudge-match .glass-panel {
+    border-radius: 16px;
+  }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes waterWave {
+  0% { transform: translate(-50%, 0) rotate(0deg); }
+  100% { transform: translate(-50%, 0) rotate(360deg); }
+}

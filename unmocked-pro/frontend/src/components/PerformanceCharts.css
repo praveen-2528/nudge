@@ -1,0 +1,64 @@
+.performance-charts-container {
+    margin-top: 2rem;
+    margin-bottom: 2rem;
+}
+
+.charts-section-title {
+    margin-bottom: 1rem;
+    font-size: 1.45rem;
+    color: var(--text-primary);
+}
+
+.charts-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 1.5rem;
+}
+
+.chart-card {
+    padding: 1.5rem;
+    display: flex;
+    flex-direction: column;
+}
+
+.chart-card h4 {
+    margin-top: 0;
+    margin-bottom: 1.5rem;
+    color: var(--text-secondary);
+    font-size: 1.05rem;
+    text-align: center;
+}
+
+.chart-wrapper {
+    flex-grow: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.custom-chart-tooltip {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 0.75rem 1rem;
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(24, 34, 27, 0.12);
+}
+
+.tooltip-date {
+    margin: 0 0 0.35rem 0;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.tooltip-score {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+@media (max-width: 900px) {
+    .charts-grid {
+        grid-template-columns: 1fr;
+    }
+}

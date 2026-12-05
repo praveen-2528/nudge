@@ -1,0 +1,225 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* ==================================================== */
+  /* PALETTE: SAGE, OFF-WHITE, TOMATO RED                 */
+  /* ==================================================== */
+  --background: #f7f5ed;
+  --foreground: #18221b;
+  --surface: #ffffff;
+  --surface-raised: #f0ece1;
+  --surface-glass: rgba(255, 255, 255, 0.78);
+  --surface-glass-strong: rgba(255, 255, 255, 0.86);
+  --surface-header-glass: rgba(255, 255, 255, 0.82);
+  --surface-raised-soft: rgba(240, 236, 225, 0.72);
+  --border: #e2ded4;
+  --border-subtle: #ede9e0;
+
+  --text-primary: #18221b;
+  --text-secondary: #536356;
+  --text-tertiary: #7f9183;
+
+  /* SAGE */
+  --sage: #4e7355;
+  --sage-muted: rgba(78, 115, 85, 0.12);
+  --sage-soft: rgba(78, 115, 85, 0.05);
+  --sage-border: rgba(78, 115, 85, 0.30);
+  --sage-hover: #406046;
+  --sage-light: #9db5a3;
+
+  /* TOMATO RED */
+  --tomato: #e24a33;
+  --tomato-muted: rgba(226, 74, 51, 0.12);
+  --tomato-hover: #cc3e28;
+  --tomato-light: #ff6a53;
+
+  /* OFF-WHITE */
+  --offwhite: #f7f5ed;
+  --offwhite-card: #ffffff;
+  --offwhite-tint: #f3efe6;
+
+  /* FUNCTIONAL MAPPINGS */
+  --accent: #e24a33;             /* Tomato Red for high energy CTA */
+  --accent-muted: rgba(226, 74, 51, 0.12);
+  --accent-soft: rgba(226, 74, 51, 0.05);
+  --accent-border: rgba(226, 74, 51, 0.30);
+  --accent-hover: #cc3e28;
+
+  --success: #4e7355;            /* Sage for mastered / success */
+  --success-muted: rgba(78, 115, 85, 0.12);
+
+  --warn: #c28830;
+  --warn-muted: rgba(194, 136, 48, 0.12);
+
+  --danger: #e24a33;             /* Tomato Red for mistakes / critical */
+  --danger-muted: rgba(226, 74, 51, 0.12);
+
+  --tag-easy-ink: #2f5136;
+  --tag-trap-ink: #b32f1c;
+  --tag-hard-ink: #7d4e0d;
+}
+
+[data-theme='deepsage'] {
+  --background: #121814;
+  --foreground: #f7f5ee;
+  --surface: #1a221d;
+  --surface-raised: #232d26;
+  --surface-glass: rgba(26, 34, 29, 0.80);
+  --surface-glass-strong: rgba(26, 34, 29, 0.88);
+  --surface-header-glass: rgba(26, 34, 29, 0.82);
+  --surface-raised-soft: rgba(35, 45, 38, 0.74);
+  --border: #2c3930;
+  --border-subtle: #1e2821;
+
+  --text-primary: #f7f5ee;       /* Off-White Ink */
+  --text-secondary: #a8bcad;     /* Sage Soft */
+  --text-tertiary: #738778;
+
+  /* SAGE */
+  --sage: #6fa079;
+  --sage-muted: rgba(111, 160, 121, 0.16);
+  --sage-soft: rgba(111, 160, 121, 0.08);
+  --sage-border: rgba(111, 160, 121, 0.34);
+  --sage-hover: #83b38c;
+  --sage-light: #b4ccbb;
+
+  /* TOMATO RED */
+  --tomato: #ff573d;
+  --tomato-muted: rgba(255, 87, 61, 0.16);
+  --tomato-hover: #ff6f57;
+  --tomato-light: #ff8875;
+
+  --accent: #ff573d;
+  --accent-muted: rgba(255, 87, 61, 0.16);
+  --accent-soft: rgba(255, 87, 61, 0.08);
+  --accent-border: rgba(255, 87, 61, 0.34);
+  --accent-hover: #ff6f57;
+
+  --success: #6fa079;
+  --success-muted: rgba(111, 160, 121, 0.16);
+
+  --warn: #e0a343;
+  --warn-muted: rgba(224, 163, 67, 0.16);
+
+  --danger: #ff573d;
+  --danger-muted: rgba(255, 87, 61, 0.16);
+
+  --tag-easy-ink: #a8d8b1;
+  --tag-trap-ink: #ff9482;
+  --tag-hard-ink: #f3c169;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--background);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+::selection {
+  background: var(--tomato);
+  color: #ffffff;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-tertiary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--tomato);
+  outline-offset: 2px;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-tertiary);
+}
+
+.transition-smooth {
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Answer slide-in animation */
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Page entrance fade-up */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Ambient parchment grain overlay */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 999;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
+}
+
+[data-theme='offwhite'] body::after {
+  opacity: 0.032;
+}
+
+[data-theme='deepsage'] body::after {
+  opacity: 0.018;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

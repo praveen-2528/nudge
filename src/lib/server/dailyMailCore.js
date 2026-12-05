@@ -1,0 +1,498 @@
+const { ImapFlow } = require('imapflow');
+const { simpleParser } = require('mailparser');
+
+function normalizeExamCategory(rawExam) {
+  const s = String(rawExam || '').trim().toLowerCase();
+  if (!s || s === 'all' || s.includes('all exam')) return 'all';
+  if (s.includes('ssc')) return 'ssc_cgl';
+  if (s.includes('bank') || s.includes('ibps') || s.includes('sbi')) return 'banking';
+  if (s.includes('gate')) return 'gate';
+  if (s.includes('sem')) return 'semester';
+  return 'all';
+}
+
+function getTodayDateString() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function cleanMailText(rawText) {
+  return String(rawText || '')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/\u00A0/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&quot;/gi, '"')
+    .replace(/&amp;/gi, '&')
+    .replace(/\r\n/g, '\n');
+}
+
+function stripHtmlTags(html) {
+  return String(html || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
+    .replace(/<[^>]+>/g, '');
+}
+
+function splitSubtopicsString(raw) {
+  const input = String(raw || '').trim();
+  if (!input) return [];
+  const items = [];
+  let current = '';
+  let depth = 0;
+  for (const ch of input) {
+    if (ch === '(' || ch === '[') depth += 1;
+    else if ((ch === ')' || ch === ']') && depth > 0) depth -= 1;
+    if (ch === ',' && depth === 0) {
+      const trimmed = current.trim();
+      if (trimmed) items.push(trimmed);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  const tail = current.trim();
+  if (tail) items.push(tail);
+  return items;
+}
+
+/**
+ * Parses a daily Nudge / UnMocked Pro email body.
+ * Supports:
+ * 1) JSON payload (fenced ```json ... ``` or raw JSON object with `main_topic`, `warmup_questions`, or `exam_name`)
+ * 2) Clean structured Key-Value plain-text fallback (`Date:`, `Exam:`, `Topic:`, `Q1:`, `Answer:`, etc.)
+ */
+function parseDailyMailContent({ text = '', html = '', subject = '', fallbackDate = '' }) {
+  const normalized = cleanMailText(text || stripHtmlTags(html));
+
+  // Strategy 1: JSON block extraction
+  const fencedMatch = normalized.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidateJsonStr = fencedMatch
+    ? fencedMatch[1].trim()
+    : (normalized.match(/\{[\s\S]*"(?:main_topic|warmup_questions|exam_name)"[\s\S]*\}/) || [])[0];
+
+  if (candidateJsonStr) {
+    try {
+      // Remove accidental literal control chars inside JSON string boundaries cleanly
+      const sanitizedJson = candidateJsonStr.replace(/[\x00-\x09\x0B\x0C\x0E-\x1F]/g, ' ');
+      const parsed = JSON.parse(sanitizedJson);
+
+      const examName = parsed.exam_name || parsed.exam || 'General Practice';
+      const examCategory = normalizeExamCategory(parsed.exam_category || examName);
+      const packDate = parsed.date || fallbackDate || getTodayDateString();
+      const mainTopic = parsed.main_topic || parsed.topic || subject || 'Daily Warm-Up';
+      const subjectName =
+        parsed.subject_name ||
+        parsed.subject ||
+        (parsed.exam_weightage ? `${examName} (${parsed.exam_weightage})` : 'Daily Focus');
+      const estimatedMinutes = Number(
+        parsed.estimated_minutes ||
+          parsed.estimatedMinutes ||
+          (parsed.daily_pk_hours ? Number(parsed.daily_pk_hours) * 60 : 30)
+      );
+
+      const rawQuestions = Array.isArray(parsed.warmup_questions)
+        ? parsed.warmup_questions
+        : Array.isArray(parsed.questions)
+        ? parsed.questions
+        : [];
+
+      const warmupQuestions = rawQuestions
+        .filter((q) => q && q.prompt && q.answer)
+        .map((q, idx) => ({
+          id: q.id || `daily_${packDate}_${examCategory}_${idx + 1}`,
+          topicId: q.topicId || `daily_${examCategory}_${packDate}`,
+          examCategory: normalizeExamCategory(q.examCategory || examCategory),
+          difficulty: [1, 2, 3].includes(Number(q.difficulty)) ? Number(q.difficulty) : idx === 0 ? 1 : 2,
+          prompt: String(q.prompt).trim(),
+          answer: String(q.answer).trim(),
+          explanation: String(q.explanation || 'Review the core shortcut from today’s brief.').trim(),
+          quickTrick: q.quickTrick || q.trick ? String(q.quickTrick || q.trick).trim() : undefined,
+          history: [],
+          isDaily: true,
+        }));
+
+      const focusPatterns = [];
+      if (Array.isArray(parsed.focus_patterns)) {
+        parsed.focus_patterns.forEach((p, idx) => {
+          if (p && p.title) {
+            focusPatterns.push({
+              id: p.id || `daily_pt_${packDate}_${idx + 1}`,
+              title: String(p.title),
+              pattern: String(p.pattern || ''),
+              drillTip: String(p.drillTip || p.tip || ''),
+              category: p.category === 'confusing' ? 'confusing' : 'must_see',
+              isStriked: false,
+              status: 'to_practice',
+            });
+          }
+        });
+      }
+      if (parsed.must_see_pattern && parsed.must_see_pattern.title) {
+        focusPatterns.push({
+          id: `daily_must_${packDate}_${examCategory}`,
+          title: String(parsed.must_see_pattern.title),
+          pattern: String(parsed.must_see_pattern.pattern || ''),
+          drillTip: String(parsed.must_see_pattern.drillTip || parsed.must_see_pattern.tip || ''),
+          category: 'must_see',
+          isStriked: false,
+          status: 'to_practice',
+        });
+      }
+      if (parsed.confusing_trap && parsed.confusing_trap.title) {
+        focusPatterns.push({
+          id: `daily_trap_${packDate}_${examCategory}`,
+          title: String(parsed.confusing_trap.title),
+          pattern: String(parsed.confusing_trap.pattern || ''),
+          drillTip: String(parsed.confusing_trap.trapWarning || parsed.confusing_trap.drillTip || ''),
+          category: 'confusing',
+          isStriked: false,
+          status: 'to_practice',
+        });
+      }
+
+      // Support real UnMocked Pro daily_updates payload (`subtopics`, `exam_weightage`, `complexity`, `dedicated_sources`)
+      if (focusPatterns.length === 0 && parsed.subtopics) {
+        const subtopicList = Array.isArray(parsed.subtopics)
+          ? parsed.subtopics.map((s) => String(s).trim()).filter(Boolean)
+          : splitSubtopicsString(parsed.subtopics);
+        const weightage = parsed.exam_weightage ? `Weightage: ${parsed.exam_weightage}` : '';
+        const complexity = parsed.complexity ? `Complexity: ${parsed.complexity}` : '';
+        const metaSummary = [weightage, complexity].filter(Boolean).join(' • ') || 'High-priority daily topic';
+        const firstSource =
+          Array.isArray(parsed.dedicated_sources) && parsed.dedicated_sources[0]?.source_name
+            ? `Ref: ${parsed.dedicated_sources[0].source_name}`
+            : 'Review core definitions and solve topic mock questions in UnMocked Pro.';
+
+        subtopicList.forEach((sub, idx) => {
+          focusPatterns.push({
+            id: `daily_sub_${packDate}_${examCategory}_${idx + 1}`,
+            title: sub,
+            pattern: `${mainTopic} — ${metaSummary}`,
+            drillTip: firstSource,
+            category: idx === 0 || String(parsed.complexity).toLowerCase() === 'high' ? 'must_see' : 'standard',
+            isStriked: false,
+            status: 'to_practice',
+          });
+        });
+      }
+
+      const agendaTasks = Array.isArray(parsed.agenda_tasks)
+        ? parsed.agenda_tasks.map((t) =>
+            typeof t === 'string'
+              ? { title: t, estimatedMinutes }
+              : {
+                  title: String(t.title || mainTopic),
+                  estimatedMinutes: Number(t.estimatedMinutes || t.minutes || 25),
+                }
+          )
+        : [{ title: `${examName}: ${mainTopic}`, estimatedMinutes }];
+
+      return {
+        packDate,
+        examCategory,
+        examName,
+        mainTopic,
+        subjectName,
+        estimatedMinutes,
+        warmupQuestions,
+        focusPatterns,
+        agendaTasks,
+        unmockedBlueprintId: parsed.unmocked_blueprint_id || null,
+        rawPayload: parsed,
+      };
+    } catch (err) {
+      console.error('[Nudge MailParser] JSON parse failed:', err.message);
+    }
+  }
+
+  // Strategy 2: Structured Plain-Text Key-Value Fallback
+  const topicMatch = normalized.match(/^(?:Topic|Main Topic)\s*:\s*(.+)$/im);
+  const examMatch = normalized.match(/^(?:Exam|Exam Name)\s*:\s*(.+)$/im);
+  const dateMatch = normalized.match(/^Date\s*:\s*(\d{4}-\d{2}-\d{2})/im);
+
+  if (topicMatch || /Q\d*\s*:/im.test(normalized)) {
+    const examName = examMatch ? examMatch[1].trim() : 'General Practice';
+    const examCategory = normalizeExamCategory(examName);
+    const packDate = dateMatch ? dateMatch[1].trim() : getTodayDateString();
+    const mainTopic = topicMatch ? topicMatch[1].trim() : subject || 'Daily Warm-Up';
+
+    const blocks = normalized.split(/(?=^Q\d*\s*:)/gim);
+    const warmupQuestions = [];
+    blocks.forEach((block, idx) => {
+      const qm = block.match(/^Q\d*\s*:\s*(.+)$/im);
+      const am = block.match(/^Answer\s*:\s*(.+)$/im);
+      const em = block.match(/^Explanation\s*:\s*(.+)$/im);
+      const tm = block.match(/^Trick\s*:\s*(.+)$/im);
+      if (qm && am) {
+        warmupQuestions.push({
+          id: `daily_txt_${packDate}_${examCategory}_${idx + 1}`,
+          topicId: `daily_${examCategory}_${packDate}`,
+          examCategory,
+          difficulty: idx === 0 ? 1 : 2,
+          prompt: qm[1].trim(),
+          answer: am[1].trim(),
+          explanation: em ? em[1].trim() : 'Solve cleanly using the daily method.',
+          quickTrick: tm ? tm[1].trim() : undefined,
+          history: [],
+          isDaily: true,
+        });
+      }
+    });
+
+    if (warmupQuestions.length > 0 || topicMatch) {
+      return {
+        packDate,
+        examCategory,
+        examName,
+        mainTopic,
+        subjectName: 'Daily Digest',
+        estimatedMinutes: 30,
+        warmupQuestions,
+        focusPatterns: [],
+        agendaTasks: [{ title: `${examName}: ${mainTopic}`, estimatedMinutes: 30 }],
+        unmockedBlueprintId: null,
+        rawPayload: {
+          date: packDate,
+          exam_name: examName,
+          main_topic: mainTopic,
+          warmup_questions: warmupQuestions,
+        },
+      };
+    }
+  }
+
+  return null;
+}
+
+function normalizeDbAccess(dbOrAccess) {
+  if (typeof dbOrAccess === 'function') {
+    return { dbRun: dbOrAccess, dbAll: null };
+  }
+  return {
+    dbRun: dbOrAccess?.dbRun,
+    dbAll: typeof dbOrAccess?.dbAll === 'function' ? dbOrAccess.dbAll : null,
+  };
+}
+
+async function resolveDailyUpdatesMode(dbAll) {
+  if (!dbAll) return 'unknown';
+  try {
+    const cols = await dbAll("PRAGMA table_info('daily_updates')");
+    if (!cols || cols.length === 0) return 'composite_date_exam';
+    const hasExamName = cols.some((c) => c.name === 'exam_name');
+    if (!hasExamName) return 'legacy_date_only';
+
+    const indexes = await dbAll("PRAGMA index_list('daily_updates')");
+    let hasDateOnlyUnique = false;
+    let hasDateExamUnique = false;
+    for (const idx of indexes || []) {
+      if (!idx.unique) continue;
+      const idxCols = await dbAll(`PRAGMA index_info("${String(idx.name).replace(/"/g, '""')}")`);
+      const names = (idxCols || []).map((ic) => ic.name);
+      if (names.length === 1 && names[0] === 'date') hasDateOnlyUnique = true;
+      if (names.length === 2 && names.includes('date') && names.includes('exam_name')) {
+        hasDateExamUnique = true;
+      }
+    }
+    if (hasDateExamUnique && !hasDateOnlyUnique) return 'composite_date_exam';
+    return 'exam_col_date_unique';
+  } catch {
+    return 'unknown';
+  }
+}
+
+function parseDailyUpdateRow(row) {
+  if (!row || !row.content) return null;
+  return parseDailyMailContent({
+    text: String(row.content),
+    subject: row.exam_name ? String(row.exam_name) : '',
+    fallbackDate: row.date ? String(row.date) : '',
+  });
+}
+
+async function saveDailyPackToDb(dbAccess, pack, meta = {}) {
+  const { dbRun, dbAll } = normalizeDbAccess(dbAccess);
+  await dbRun(
+    `
+    INSERT INTO nudge_daily_packs (
+      pack_date, exam_category, exam_name, main_topic, subject_name,
+      estimated_minutes, warmup_questions_json, focus_patterns_json,
+      agenda_tasks_json, unmocked_blueprint_id, raw_email_subject, source_sender
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(pack_date, exam_category) DO UPDATE SET
+      exam_name = excluded.exam_name,
+      main_topic = excluded.main_topic,
+      subject_name = excluded.subject_name,
+      estimated_minutes = excluded.estimated_minutes,
+      warmup_questions_json = excluded.warmup_questions_json,
+      focus_patterns_json = excluded.focus_patterns_json,
+      agenda_tasks_json = excluded.agenda_tasks_json,
+      unmocked_blueprint_id = excluded.unmocked_blueprint_id,
+      raw_email_subject = excluded.raw_email_subject,
+      source_sender = excluded.source_sender,
+      created_at = CURRENT_TIMESTAMP
+  `,
+    [
+      pack.packDate,
+      pack.examCategory,
+      pack.examName,
+      pack.mainTopic,
+      pack.subjectName,
+      pack.estimatedMinutes,
+      JSON.stringify(pack.warmupQuestions),
+      JSON.stringify(pack.focusPatterns),
+      JSON.stringify(pack.agendaTasks),
+      pack.unmockedBlueprintId,
+      meta.subject || null,
+      meta.sender || null,
+    ]
+  );
+
+  // Also keep UnMocked Pro's daily_updates table in sync seamlessly across both legacy (date UNIQUE) and newer (date, exam_name) schemas
+  const contentJson = JSON.stringify(pack.rawPayload);
+  const mode = await resolveDailyUpdatesMode(dbAll);
+
+  if (mode === 'legacy_date_only') {
+    await dbRun(
+      `
+      INSERT INTO daily_updates (date, content)
+      VALUES (?, ?)
+      ON CONFLICT(date) DO UPDATE SET
+        content = excluded.content,
+        created_at = CURRENT_TIMESTAMP
+    `,
+      [pack.packDate, contentJson]
+    );
+    return;
+  }
+
+  if (mode === 'exam_col_date_unique') {
+    await dbRun(
+      `
+      INSERT INTO daily_updates (date, exam_name, content)
+      VALUES (?, ?, ?)
+      ON CONFLICT(date) DO UPDATE SET
+        exam_name = excluded.exam_name,
+        content = excluded.content,
+        created_at = CURRENT_TIMESTAMP
+    `,
+      [pack.packDate, pack.examName, contentJson]
+    );
+    return;
+  }
+
+  try {
+    await dbRun(
+      `
+      INSERT INTO daily_updates (date, exam_name, content)
+      VALUES (?, ?, ?)
+      ON CONFLICT(date, exam_name) DO UPDATE SET
+        content = excluded.content,
+        created_at = CURRENT_TIMESTAMP
+    `,
+      [pack.packDate, pack.examName, contentJson]
+    );
+  } catch (err) {
+    const msg = String(err?.message || '');
+    if (msg.includes('no column named exam_name') || msg.includes('has no column named exam_name')) {
+      await dbRun(
+        `
+        INSERT INTO daily_updates (date, content)
+        VALUES (?, ?)
+        ON CONFLICT(date) DO UPDATE SET
+          content = excluded.content,
+          created_at = CURRENT_TIMESTAMP
+      `,
+        [pack.packDate, contentJson]
+      );
+    } else if (msg.includes('ON CONFLICT clause does not match')) {
+      await dbRun(
+        `
+        INSERT INTO daily_updates (date, exam_name, content)
+        VALUES (?, ?, ?)
+        ON CONFLICT(date) DO UPDATE SET
+          exam_name = excluded.exam_name,
+          content = excluded.content,
+          created_at = CURRENT_TIMESTAMP
+      `,
+        [pack.packDate, pack.examName, contentJson]
+      );
+    } else {
+      throw err;
+    }
+  }
+}
+
+async function syncDailyEmailsOnce(dbAccess, options = {}) {
+  const user = process.env.IMAP_USER || '';
+  const pass = process.env.IMAP_PASS || '';
+  const host = process.env.IMAP_HOST || 'imap.gmail.com';
+  const port = Number(process.env.IMAP_PORT || '993');
+  const allowedSender = process.env.IMAP_ALLOWED_SENDER || '';
+  const lookbackDays = Number(options.lookbackDays || process.env.IMAP_LOOKBACK_DAYS || '2');
+
+  if (!user || !pass || user.includes('your-email')) {
+    return { ok: false, skipped: true, reason: 'IMAP_USER / IMAP_PASS not configured', imported: 0 };
+  }
+
+  const client = new ImapFlow({
+    host,
+    port,
+    secure: port === 993,
+    auth: { user, pass },
+    logger: false,
+  });
+  client.on('error', (err) => {
+    console.error('[Nudge MailSync] IMAP client error:', err?.message || err);
+  });
+
+  let imported = 0;
+  try {
+    await client.connect();
+    const lock = await client.getMailboxLock('INBOX');
+    try {
+      const since = new Date();
+      since.setDate(since.getDate() - lookbackDays);
+
+      const query = allowedSender ? { since, from: allowedSender } : { since };
+      for await (const message of client.fetch(query, { source: true, uid: true })) {
+        const parsed = await simpleParser(message.source);
+        const pack = parseDailyMailContent({
+          text: parsed.text || '',
+          html: parsed.html || '',
+          subject: parsed.subject || '',
+        });
+
+        if (pack) {
+          await saveDailyPackToDb(dbAccess, pack, {
+            subject: parsed.subject || '',
+            sender: parsed.from?.text || allowedSender || '',
+          });
+          imported += 1;
+          await client.messageFlagsAdd({ uid: message.uid }, ['\\Seen']);
+        }
+      }
+    } finally {
+      lock.release();
+    }
+
+    return { ok: true, skipped: false, imported };
+  } finally {
+    await client.logout().catch(() => {});
+  }
+}
+
+module.exports = {
+  normalizeExamCategory,
+  getTodayDateString,
+  parseDailyMailContent,
+  parseDailyUpdateRow,
+  resolveDailyUpdatesMode,
+  saveDailyPackToDb,
+  syncDailyEmailsOnce,
+};
