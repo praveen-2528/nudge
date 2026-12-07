@@ -16,7 +16,7 @@ export interface PublicUser {
   xp: number;
 }
 
-function getSessionSecret(): string {
+export function getSessionSecret(): string {
   const configured = process.env.NUDGE_AUTH_SECRET || process.env.SESSION_SECRET;
   if (configured && configured.length >= 16) {
     return configured;
@@ -25,6 +25,13 @@ function getSessionSecret(): string {
   return crypto
     .createHash('sha256')
     .update(process.env.DATABASE_PATH || 'nudge-local-dev-secret-change-in-prod')
+    .digest('hex');
+}
+
+export function signInternalAction(action: string, ts: number): string {
+  return crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`internal-db-sync:${ts}:${action}`)
     .digest('hex');
 }
 

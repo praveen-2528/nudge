@@ -26,6 +26,8 @@ npm-debug.log*
 *.db-shm
 *.sqlite
 *.sqlite-*
+*.pre-upload-*.bak
+.db-upload-completed.lock
 unmocked-pro/backend/uploads/
 
 # TypeScript & local tool metadata

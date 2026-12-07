@@ -33,7 +33,7 @@ sudo apt-get install -y nodejs nginx sqlite3 build-essential python3
 sudo npm install -g pm2
 ```
 
-Place your SQLite database file (for example `/home/ubuntu/nudge/data/unmocked.db`) and configure `.env`:
+Place your SQLite database file (for example `/home/ubuntu/nudge/data/unmocked.db`) — **or** use the built-in one-time setup page `/upload-db` right after starting the app — and configure `.env`:
 
 ```bash
 cd /home/ubuntu/nudge
@@ -47,12 +47,15 @@ Set these key values in `.env`:
 ```env
 DATABASE_PATH=/home/ubuntu/nudge/data/unmocked.db
 NUDGE_AUTH_SECRET=<run: openssl rand -hex 32>
+DB_UPLOAD_TOKEN=                   # optional extra setup token for /upload-db (defaults to NUDGE_AUTH_SECRET)
 COOKIE_SECURE=false                 # set true once HTTPS / Certbot is enabled, false for plain HTTP
 NEXT_PUBLIC_UNMOCKED_URL=/home
 IMAP_USER=your-gmail@gmail.com
 IMAP_PASS=xxxx-xxxx-xxxx-xxxx       # 16-char Google App Password (used for IMAP + Email OTP!)
 IMAP_ALLOWED_SENDER=                # optional sender whitelist
 ```
+
+> **One-Time Browser DB Upload (`/upload-db`):** Once Nginx & PM2 are up, open `http://your-ec2-ip/upload-db`, paste your `DB_UPLOAD_TOKEN` (or `NUDGE_AUTH_SECRET`), and select your existing `unmocked.db`. It validates SQLite integrity, adds all `nudge_*` tables in place, reloads both `nudge-web` & `unmocked-api`, writes a one-time lock marker, and automatically deletes `src/app/upload-db` and `src/app/api/nudge/upload-db` so `/upload-db` immediately returns `404 Not Found`.
 
 > **Important:** `NUDGE_AUTH_SECRET` must stay set and shared across `nudge-web` and `unmocked-api` (`ecosystem.config.js` loads root `.env` and passes the resolved `DATABASE_PATH` to all 3 PM2 processes) so signed `nudge_session` cookies authenticate both Nudge and `/api/admin/*`.
 

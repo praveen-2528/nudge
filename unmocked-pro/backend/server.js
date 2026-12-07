@@ -2032,6 +2032,48 @@ setInterval(() => {
   }
 }, 60 * 1000); // Sweep every 1 minute
 
+// --- Internal Authenticated DB Maintenance Endpoints (localhost-only quiesce / reopen) ---
+const verifyInternalDbSync = (action) => (req, res, next) => {
+  const sig = String(req.headers['x-nudge-internal-sig'] || '');
+  const tsRaw = String(req.headers['x-nudge-internal-ts'] || '');
+  const ts = Number(tsRaw);
+  if (!sig || !Number.isFinite(ts) || Math.abs(Date.now() - ts) > 60_000) {
+    return res.status(401).json({ error: 'Unauthorized internal request' });
+  }
+  const expected = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`internal-db-sync:${tsRaw}:${action}`)
+    .digest('hex');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'Invalid internal signature' });
+  }
+  next();
+};
+
+app.post('/api/internal/db-quiesce', verifyInternalDbSync('quiesce'), async (req, res) => {
+  try {
+    if (typeof db.__closeActiveConnection === 'function') {
+      await db.__closeActiveConnection();
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/internal/db-reopen', verifyInternalDbSync('reopen'), async (req, res) => {
+  try {
+    if (typeof db.__reopenConnection === 'function') {
+      await db.__reopenConnection();
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Serve frontend static files in production
 const frontendDist = path.join(__dirname, '../frontend/dist');
 if (fs.existsSync(frontendDist)) {

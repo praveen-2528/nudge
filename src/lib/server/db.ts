@@ -517,6 +517,26 @@ export async function getDb(): Promise<sqlite3.Database> {
   return globalHolder.__nudgeDbInitPromise;
 }
 
+export async function closeDb(): Promise<void> {
+  let db = globalHolder.__nudgeDb;
+  if (!db && globalHolder.__nudgeDbInitPromise) {
+    try {
+      db = await globalHolder.__nudgeDbInitPromise;
+    } catch {
+      db = globalHolder.__nudgeDb;
+    }
+  }
+  globalHolder.__nudgeDbInitPromise = undefined;
+  globalHolder.__nudgeDb = undefined;
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    db!.run('PRAGMA wal_checkpoint(TRUNCATE)', () => {
+      db!.close(() => resolve());
+    });
+  });
+}
+
 export async function dbGet<T = Record<string, unknown>>(
   sql: string,
   params: unknown[] = []

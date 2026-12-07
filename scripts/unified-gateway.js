@@ -55,6 +55,8 @@ function pickTargetPort(urlStr) {
   if (
     pathname === '/' ||
     pathname === '/icon.svg' ||
+    pathname === '/upload-db' ||
+    pathname.startsWith('/upload-db/') ||
     pathname.startsWith('/_next/') ||
     pathname.startsWith('/nudge-assets/') ||
     pathname === '/api/nudge' ||
@@ -201,6 +203,7 @@ spawnService(
   PROJECT_ROOT,
   {
     PORT: String(NUDGE_PORT),
+    UNMOCKED_PORT: String(UNMOCKED_PORT),
     DATABASE_PATH,
     NEXT_PUBLIC_UNMOCKED_URL: process.env.NEXT_PUBLIC_UNMOCKED_URL || '/home',
     NODE_ENV: 'production',
