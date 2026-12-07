@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
     const results = Array.isArray(body.results) ? body.results : [];
     const exam = String(body.exam || 'all');
     const energy = String(body.energy || 'neutral');
-    const today = getTodayDateString();
+    const today = String(body.date || getTodayDateString());
 
     for (const r of results) {
       await dbRun(
@@ -63,12 +63,14 @@ export async function POST(req: NextRequest) {
 
     // Reward gentle XP into shared UnMocked Pro users table as well (+15 XP per completed warm-up!)
     await dbRun('UPDATE users SET xp = COALESCE(xp, 0) + 15 WHERE id = ?', [user.id]);
+    const updatedUser = await dbGet<{ xp: number }>('SELECT xp FROM users WHERE id = ?', [user.id]);
 
     return NextResponse.json({
       ok: true,
       streakDays: nextStreak,
       totalSessionsCompleted: (state?.total_sessions_completed || 0) + 1,
       totalQuestionsSolved: (state?.total_questions_solved || 0) + results.length,
+      xp: updatedUser?.xp ?? (user.xp || 0) + 15,
     });
   } catch (err) {
     console.error('[Nudge Warmup Complete Error]:', err);

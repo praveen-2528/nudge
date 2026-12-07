@@ -192,9 +192,9 @@ export default function LoginScreen({ onAuthSuccess }: LoginScreenProps) {
                   <IconTimer size={16} />
                 </span>
                 <div>
-                  <h2 className="text-xs font-bold text-[var(--text-primary)]">Focus Timer & Daily Log</h2>
+                  <h2 className="text-xs font-bold text-[var(--text-primary)]">Focus Timer & Notes</h2>
                   <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                    Pomodoro and Flow stopwatch anchored on your left workspace, synced live to SQLite.
+                    Pomodoro and Flow stopwatch paired with quick revision notes and checkboxes, synced to SQLite.
                   </p>
                 </div>
               </div>
@@ -350,7 +350,7 @@ export default function LoginScreen({ onAuthSuccess }: LoginScreenProps) {
                 }}
               >
                 <IconSparkles size={16} />
-                <span>{isLoading ? 'Signing in...' : 'Enter Workspace'}</span>
+                <span>{isLoading ? 'Signing in...' : 'Sign In'}</span>
               </button>
             </form>
           )}

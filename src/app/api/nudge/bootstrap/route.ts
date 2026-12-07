@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { dbAll, dbGet, dbRun } from '@/lib/server/db';
 import { getCurrentUser } from '@/lib/server/auth';
 import { getTodayDateString, parseDailyUpdateRow } from '@/lib/server/dailyMailCore';
+import { CurrentAffairItem, ExamCategory, ProblemTypeItem, Question } from '@/types';
 
 interface DailyPackRow {
   id: number;
@@ -14,6 +15,7 @@ interface DailyPackRow {
   warmup_questions_json: string;
   focus_patterns_json: string;
   agenda_tasks_json: string;
+  current_affairs_json?: string | null;
   unmocked_blueprint_id: string | null;
   created_at: string;
 }
@@ -26,56 +28,96 @@ interface UnmockedDailyUpdateRow {
   created_at?: string;
 }
 
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+interface BootstrapDailyPack {
+  id: number;
+  packDate: string;
+  examCategory: ExamCategory | string;
+  examName: string;
+  mainTopic: string;
+  subjectName: string;
+  estimatedMinutes: number;
+  warmupQuestions: (Question & { isDaily?: boolean })[];
+  focusPatterns: ProblemTypeItem[];
+  agendaTasks: { title: string; estimatedMinutes?: number }[];
+  currentAffairs: CurrentAffairItem[];
+  unmockedBlueprintId: string | null;
+}
+
+function mapPackRow(r: DailyPackRow): BootstrapDailyPack {
+  return {
+    id: r.id,
+    packDate: r.pack_date,
+    examCategory: r.exam_category,
+    examName: r.exam_name,
+    mainTopic: r.main_topic || '',
+    subjectName: r.subject_name || 'Daily Focus',
+    estimatedMinutes: r.estimated_minutes || 30,
+    warmupQuestions: safeJsonParse<(Question & { isDaily?: boolean })[]>(r.warmup_questions_json, []),
+    focusPatterns: safeJsonParse<ProblemTypeItem[]>(r.focus_patterns_json, []),
+    agendaTasks: safeJsonParse<{ title: string; estimatedMinutes?: number }[]>(r.agenda_tasks_json, []),
+    currentAffairs: safeJsonParse<CurrentAffairItem[]>(r.current_affairs_json, []),
+    unmockedBlueprintId: r.unmocked_blueprint_id,
+  };
+}
+
+function mapUnmockedUpdateRows(rows: UnmockedDailyUpdateRow[]): BootstrapDailyPack[] {
+  return rows
+    .map((row) => {
+      const parsed = parseDailyUpdateRow(row);
+      if (!parsed) return null;
+      return {
+        id: row.id,
+        packDate: parsed.packDate,
+        examCategory: parsed.examCategory,
+        examName: parsed.examName,
+        mainTopic: parsed.mainTopic,
+        subjectName: parsed.subjectName,
+        estimatedMinutes: parsed.estimatedMinutes,
+        warmupQuestions: parsed.warmupQuestions,
+        focusPatterns: parsed.focusPatterns,
+        agendaTasks: parsed.agendaTasks,
+        currentAffairs: parsed.currentAffairs || [],
+        unmockedBlueprintId: parsed.unmockedBlueprintId,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+}
+
 export async function GET(req: NextRequest) {
   try {
     const today = req.nextUrl.searchParams.get('date') || getTodayDateString();
     const user = await getCurrentUser();
 
-    // Load latest daily packs (prioritize today in nudge_daily_packs, then UnMocked Pro daily_updates, then latest date)
-    let packRows = await dbAll<DailyPackRow>(
+    // Load latest daily packs for today from BOTH nudge_daily_packs and UnMocked Pro daily_updates
+    const packRows = await dbAll<DailyPackRow>(
       'SELECT * FROM nudge_daily_packs WHERE pack_date = ? ORDER BY id DESC',
       [today]
     );
+    const todayUnmocked = await dbAll<UnmockedDailyUpdateRow>(
+      'SELECT * FROM daily_updates WHERE date = ? ORDER BY id DESC',
+      [today]
+    );
 
-    let dailyPacks = packRows.map((r) => ({
-      id: r.id,
-      packDate: r.pack_date,
-      examCategory: r.exam_category,
-      examName: r.exam_name,
-      mainTopic: r.main_topic || '',
-      subjectName: r.subject_name || 'Daily Focus',
-      estimatedMinutes: r.estimated_minutes || 30,
-      warmupQuestions: JSON.parse(r.warmup_questions_json || '[]'),
-      focusPatterns: JSON.parse(r.focus_patterns_json || '[]'),
-      agendaTasks: JSON.parse(r.agenda_tasks_json || '[]'),
-      unmockedBlueprintId: r.unmocked_blueprint_id,
-    }));
+    const nudgeTodayPacks = packRows.map(mapPackRow);
+    const unmockedTodayPacks = mapUnmockedUpdateRows(todayUnmocked);
 
-    if (dailyPacks.length === 0) {
-      const todayUnmocked = await dbAll<UnmockedDailyUpdateRow>(
-        'SELECT * FROM daily_updates WHERE date = ? ORDER BY id DESC',
-        [today]
-      );
-      if (todayUnmocked.length > 0) {
-        dailyPacks = todayUnmocked
-          .map((row) => {
-            const parsed = parseDailyUpdateRow(row);
-            if (!parsed) return null;
-            return {
-              id: row.id,
-              packDate: parsed.packDate,
-              examCategory: parsed.examCategory,
-              examName: parsed.examName,
-              mainTopic: parsed.mainTopic,
-              subjectName: parsed.subjectName,
-              estimatedMinutes: parsed.estimatedMinutes,
-              warmupQuestions: parsed.warmupQuestions,
-              focusPatterns: parsed.focusPatterns,
-              agendaTasks: parsed.agendaTasks,
-              unmockedBlueprintId: parsed.unmockedBlueprintId,
-            };
-          })
-          .filter((item): item is NonNullable<typeof item> => Boolean(item));
+    const packDedupKey = (p: BootstrapDailyPack) =>
+      `${p.examCategory}::${String(p.examName || '').trim().toLowerCase()}`;
+    const seenPackKeys = new Set(nudgeTodayPacks.map(packDedupKey));
+    let dailyPacks: BootstrapDailyPack[] = [...nudgeTodayPacks];
+    for (const up of unmockedTodayPacks) {
+      if (!seenPackKeys.has(packDedupKey(up))) {
+        dailyPacks.push(up);
+        seenPackKeys.add(packDedupKey(up));
       }
     }
 
@@ -95,43 +137,13 @@ export async function GET(req: NextRequest) {
           'SELECT * FROM daily_updates WHERE date = ? ORDER BY id DESC',
           [latestUnmocked.date]
         );
-        dailyPacks = unmockedRows
-          .map((row) => {
-            const parsed = parseDailyUpdateRow(row);
-            if (!parsed) return null;
-            return {
-              id: row.id,
-              packDate: parsed.packDate,
-              examCategory: parsed.examCategory,
-              examName: parsed.examName,
-              mainTopic: parsed.mainTopic,
-              subjectName: parsed.subjectName,
-              estimatedMinutes: parsed.estimatedMinutes,
-              warmupQuestions: parsed.warmupQuestions,
-              focusPatterns: parsed.focusPatterns,
-              agendaTasks: parsed.agendaTasks,
-              unmockedBlueprintId: parsed.unmockedBlueprintId,
-            };
-          })
-          .filter((item): item is NonNullable<typeof item> => Boolean(item));
+        dailyPacks = mapUnmockedUpdateRows(unmockedRows);
       } else if (latestNudge?.pack_date) {
-        packRows = await dbAll<DailyPackRow>(
+        const latestPackRows = await dbAll<DailyPackRow>(
           'SELECT * FROM nudge_daily_packs WHERE pack_date = ? ORDER BY id DESC',
           [latestNudge.pack_date]
         );
-        dailyPacks = packRows.map((r) => ({
-          id: r.id,
-          packDate: r.pack_date,
-          examCategory: r.exam_category,
-          examName: r.exam_name,
-          mainTopic: r.main_topic || '',
-          subjectName: r.subject_name || 'Daily Focus',
-          estimatedMinutes: r.estimated_minutes || 30,
-          warmupQuestions: JSON.parse(r.warmup_questions_json || '[]'),
-          focusPatterns: JSON.parse(r.focus_patterns_json || '[]'),
-          agendaTasks: JSON.parse(r.agenda_tasks_json || '[]'),
-          unmockedBlueprintId: r.unmocked_blueprint_id,
-        }));
+        dailyPacks = latestPackRows.map(mapPackRow);
       }
     }
 
@@ -200,6 +212,20 @@ export async function GET(req: NextRequest) {
       [user.id]
     );
 
+    const noteRows = await dbAll<{
+      id: string;
+      kind: 'note' | 'checkbox';
+      content: string;
+      topic_tag: string | null;
+      is_checked: number;
+      is_pinned: number;
+      created_at: number;
+      updated_at: number;
+    }>(
+      'SELECT id, kind, content, topic_tag, is_checked, is_pinned, created_at, updated_at FROM nudge_notes WHERE user_id = ? ORDER BY is_pinned DESC, is_checked ASC, updated_at DESC',
+      [user.id]
+    );
+
     const questionHistory: Record<string, { timestamp: string; rating: 'got_it' | 'unsure' | 'missed' }[]> = {};
     historyRows.forEach((h) => {
       if (!questionHistory[h.question_id]) questionHistory[h.question_id] = [];
@@ -240,8 +266,20 @@ export async function GET(req: NextRequest) {
         createdAt: a.created_at,
       })),
       syllabusProgress: progressRows,
-      customTopics: customTopicRows.map((c) => JSON.parse(c.topic_json)),
+      customTopics: customTopicRows
+        .map((c) => safeJsonParse<Record<string, unknown> | null>(c.topic_json, null))
+        .filter((item): item is Record<string, unknown> => Boolean(item)),
       questionHistory,
+      notes: noteRows.map((n) => ({
+        id: n.id,
+        kind: n.kind === 'checkbox' ? 'checkbox' : 'note',
+        content: n.content,
+        topicTag: n.topic_tag || undefined,
+        isChecked: n.is_checked === 1,
+        isPinned: n.is_pinned === 1,
+        createdAt: Number(n.created_at),
+        updatedAt: Number(n.updated_at),
+      })),
     });
   } catch (err) {
     console.error('[Nudge Bootstrap Error]:', err);

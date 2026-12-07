@@ -13,11 +13,11 @@ import {
   IconCheck,
   IconCheckCircle,
   IconFlame,
+  IconNote,
   IconPause,
   IconPlay,
   IconTarget,
   IconTimer,
-  IconArrowRight,
 } from './Icons';
 
 interface HomeTimerPanelProps {
@@ -25,7 +25,8 @@ interface HomeTimerPanelProps {
   streakDays: number;
   activeTopicTag: string;
   onActiveTopicChange: (topic: string) => void;
-  onOpenFullStudyHub: (topic?: string) => void;
+  onOpenNotes: () => void;
+  notesCount?: number;
   onSessionSaved?: (newTotalSeconds: number) => void;
   onTimerRunningChange?: (running: boolean) => void;
   syncVersion?: number;
@@ -43,7 +44,8 @@ export default function HomeTimerPanel({
   streakDays,
   activeTopicTag,
   onActiveTopicChange,
-  onOpenFullStudyHub,
+  onOpenNotes,
+  notesCount = 0,
   onSessionSaved,
   onTimerRunningChange,
   syncVersion = 0,
@@ -106,11 +108,7 @@ export default function HomeTimerPanel({
     timerRef.current = setInterval(() => {
       setElapsedOrRemaining(prev => {
         if (timerMode === 'countdown') {
-          if (prev <= 1) {
-            handleCompleteSession(countdownDuration);
-            return 0;
-          }
-          return prev - 1;
+          return prev <= 1 ? 0 : prev - 1;
         }
         return prev + 1;
       });
@@ -119,7 +117,13 @@ export default function HomeTimerPanel({
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [isRunning, timerMode, countdownDuration, handleCompleteSession]);
+  }, [isRunning, timerMode]);
+
+  useEffect(() => {
+    if (isRunning && timerMode === 'countdown' && elapsedOrRemaining === 0) {
+      handleCompleteSession(countdownDuration);
+    }
+  }, [isRunning, timerMode, elapsedOrRemaining, countdownDuration, handleCompleteSession]);
 
   const handleModeSwitch = (mode: 'countdown' | 'stopwatch') => {
     if (isRunning) return;
@@ -192,11 +196,16 @@ export default function HomeTimerPanel({
             )}
             <button
               type="button"
-              onClick={() => onOpenFullStudyHub(activeTopicTag)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--surface-raised)] border border-[var(--border)] text-[11px] font-bold text-[var(--text-secondary)] hover:border-[var(--sage)] hover:text-[var(--sage)] transition-smooth cursor-pointer"
+              onClick={onOpenNotes}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--sage-soft)] border border-[var(--sage-border)] text-[11px] font-bold text-[var(--sage)] hover:bg-[var(--sage)] hover:text-white transition-smooth cursor-pointer shadow-sm"
             >
-              <span>65:35 Hub</span>
-              <IconArrowRight size={12} />
+              <IconNote size={13} />
+              <span>Notes</span>
+              {notesCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-[var(--surface)] text-[var(--sage)] text-[10px] font-mono leading-none tabular-nums">
+                  {notesCount}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -210,7 +219,7 @@ export default function HomeTimerPanel({
               disabled={isRunning}
               className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-smooth cursor-pointer ${
                 timerMode === 'countdown'
-                  ? 'bg-[var(--sage)] text-white shadow-2xs'
+                  ? 'bg-[var(--sage)] text-white shadow-sm'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -222,7 +231,7 @@ export default function HomeTimerPanel({
               disabled={isRunning}
               className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-smooth cursor-pointer ${
                 timerMode === 'stopwatch'
-                  ? 'bg-[var(--sage)] text-white shadow-2xs'
+                  ? 'bg-[var(--sage)] text-white shadow-sm'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -313,7 +322,7 @@ export default function HomeTimerPanel({
                   onClick={() => handlePresetSelect(p.sec)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-smooth cursor-pointer ${
                     countdownDuration === p.sec
-                      ? 'bg-[var(--sage)] text-white shadow-2xs'
+                      ? 'bg-[var(--sage)] text-white shadow-sm'
                       : 'bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--sage)]'
                   }`}
                 >

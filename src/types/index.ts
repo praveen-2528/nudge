@@ -15,6 +15,8 @@ export interface Question {
   id: string;
   topicId: string;
   examCategory: ExamCategory;
+  subjectName?: string;
+  topicName?: string;
   difficulty: Difficulty;
   prompt: string;
   answer: string;
@@ -22,6 +24,15 @@ export interface Question {
   quickTrick?: string; // e.g. "Speed trick: (N * (N+1)) for numbers ending in 5"
   history: QuestionHistoryItem[];
   createdCustom?: boolean;
+  isDaily?: boolean;
+}
+
+export interface CurrentAffairItem {
+  id: string;
+  type: string;
+  headline: string;
+  paragraph: string;
+  examHook?: string;
 }
 
 export interface ExamStageOption {
@@ -122,4 +133,17 @@ export interface DailyAgendaItem {
   isUserAdded: boolean;
   createdAt: number;
   sourceTopicId?: string;
+}
+
+export type StudyNoteKind = 'note' | 'checkbox';
+
+export interface StudyNoteItem {
+  id: string;
+  kind: StudyNoteKind;
+  content: string;
+  topicTag?: string;
+  isChecked: boolean;
+  isPinned: boolean;
+  createdAt: number;
+  updatedAt: number;
 }

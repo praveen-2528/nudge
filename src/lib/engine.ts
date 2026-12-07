@@ -9,6 +9,9 @@ import {
   StudySessionRecord,
   ProblemTypeItem,
   DailyAgendaItem,
+  CurrentAffairItem,
+  StudyNoteItem,
+  StudyNoteKind,
 } from '../types';
 import { INITIAL_TOPICS, INITIAL_QUESTIONS } from '../data/starterPacks';
 import { DEFAULT_FOCUS_TOPICS } from '../data/focusData';
@@ -257,9 +260,10 @@ export function syncWeakTopicToFocus(weak: {
     return updated;
   }
 
-  // Not in default list -> create custom focus card
+  // Not in default list -> create custom focus card (prefixed with focus_custom_ so getFocusTopics preserves it)
+  const uniqueSuffix = `${weak.topicId}_${Date.now()}`;
   const newFocus: FocusTopic = {
-    id: 'focus_' + weak.topicId + '_' + Date.now(),
+    id: `focus_custom_${uniqueSuffix}`,
     topicId: weak.topicId,
     topicName: weak.topicName,
     subjectName: weak.subjectName,
@@ -270,14 +274,14 @@ export function syncWeakTopicToFocus(weak: {
     isCompleted: false,
     problemTypes: [
       {
-        id: 'pt_auto_1',
+        id: `pt_auto_${uniqueSuffix}_1`,
         title: 'Core Concept & Definition Drill',
         pattern: `Review fundamental properties, definitions, and boundaries for ${weak.topicName}.`,
         drillTip: 'Write down key formulas and caveats from memory before attempting questions.',
         status: 'to_practice',
       },
       {
-        id: 'pt_auto_2',
+        id: `pt_auto_${uniqueSuffix}_2`,
         title: 'Previous Year Question (PYQ) Practice',
         pattern: 'Solve 5-8 standard exam questions on this specific pattern.',
         drillTip: 'Analyze why you hesitated in the warm-up and eliminate that hesitation.',
@@ -288,6 +292,7 @@ export function syncWeakTopicToFocus(weak: {
 
   const updated = [newFocus, ...list];
   saveFocusTopics(updated);
+  syncCustomTopicToServer(newFocus);
   return updated;
 }
 
@@ -389,9 +394,47 @@ function dailySeededSort<T>(items: T[], seedInput: string): T[] {
   return copy;
 }
 
+export function getMatchingDailyWarmupQuestions(
+  dailyPacks: DailyPackSummary[],
+  exam: ExamCategory
+): Question[] {
+  const out: Question[] = [];
+  const seenIds = new Set<string>();
+  for (const pack of dailyPacks || []) {
+    if (exam === 'all' || pack.examCategory === exam || pack.examCategory === 'all') {
+      for (const dq of pack.warmupQuestions || []) {
+        if (!dq || seenIds.has(dq.id)) continue;
+        seenIds.add(dq.id);
+        out.push({
+          ...dq,
+          examCategory: dq.examCategory || pack.examCategory || 'all',
+          subjectName: dq.subjectName || pack.subjectName || pack.examName,
+          topicName: dq.topicName || pack.mainTopic,
+          history: dq.history || [],
+        });
+      }
+    }
+  }
+  return out;
+}
+
+export function getColdStartSubjectCounts(
+  dailyPacks: DailyPackSummary[],
+  exam: ExamCategory
+): { subject: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const q of getMatchingDailyWarmupQuestions(dailyPacks, exam)) {
+    const subj = (q.subjectName || '').trim();
+    if (!subj) continue;
+    counts.set(subj, (counts.get(subj) || 0) + 1);
+  }
+  return Array.from(counts.entries()).map(([subject, count]) => ({ subject, count }));
+}
+
 export function selectWarmupSet(
   exam: ExamCategory,
-  stage = 'all'
+  stage = 'all',
+  coldStartSubject = 'all'
 ): Question[] {
   const DAILY_COLD_START_COUNT = 5;
   const allQuestions = getQuestions();
@@ -399,20 +442,59 @@ export function selectWarmupSet(
   const todaySeed = `${getTodayKey()}::${exam}::${stage}`;
 
   // Prioritize today's IMAP daily pack questions for the selected exam
-  const matchingDailyQuestions: Question[] = [];
-  for (const pack of dailyPacks) {
-    if (exam === 'all' || pack.examCategory === exam || pack.examCategory === 'all') {
-      for (const dq of pack.warmupQuestions || []) {
-        matchingDailyQuestions.push({
-          ...dq,
-          examCategory: dq.examCategory || pack.examCategory || 'all',
-          history: dq.history || [],
-        });
+  const matchingDailyQuestions = getMatchingDailyWarmupQuestions(dailyPacks, exam);
+
+  if (coldStartSubject === 'all_daily' && matchingDailyQuestions.length > 0) {
+    return matchingDailyQuestions.slice(0, 25);
+  }
+
+  const normalizedSubj = String(coldStartSubject || 'all').trim().toLowerCase();
+  const selected: Question[] = [];
+  const usedIds = new Set<string>();
+  const usedTopics = new Set<string>();
+
+  if (normalizedSubj !== 'all') {
+    // Serve all daily questions (up to 5) matching the chosen subject
+    const subjectDaily = matchingDailyQuestions.filter(
+      q => (q.subjectName || '').trim().toLowerCase() === normalizedSubj
+    );
+    for (const dq of subjectDaily.slice(0, DAILY_COLD_START_COUNT)) {
+      selected.push(dq);
+      usedIds.add(dq.id);
+      usedTopics.add(dq.topicId);
+    }
+    if (selected.length >= DAILY_COLD_START_COUNT) {
+      return selected;
+    }
+  } else if (matchingDailyQuestions.length > 0) {
+    // Balanced round-robin across subjects so a 5-Q quick mix samples every subject cleanly
+    const bySubject = new Map<string, Question[]>();
+    for (const dq of matchingDailyQuestions) {
+      const key = (dq.subjectName || 'Daily').trim();
+      const bucket = bySubject.get(key) || [];
+      bucket.push(dq);
+      bySubject.set(key, bucket);
+    }
+    const queues = Array.from(bySubject.values());
+    let round = 0;
+    while (selected.length < DAILY_COLD_START_COUNT) {
+      let pushedInRound = false;
+      for (const qList of queues) {
+        if (selected.length >= DAILY_COLD_START_COUNT) break;
+        const candidate = qList[round];
+        if (candidate && !usedIds.has(candidate.id)) {
+          selected.push(candidate);
+          usedIds.add(candidate.id);
+          usedTopics.add(candidate.topicId);
+          pushedInRound = true;
+        }
       }
+      if (!pushedInRound) break;
+      round += 1;
     }
   }
 
-  // Filter deceptive trap bank by exam category (+ stage topicIds when active)
+  // Fill any remaining slots from deceptive trap bank (if starter packs are present)
   const examPool = exam === 'all'
     ? allQuestions
     : allQuestions.filter(q => q.examCategory === exam);
@@ -432,20 +514,6 @@ export function selectWarmupSet(
   const rotatedExamFallback = dailySeededSort(examPool, `${todaySeed}::exam`);
   const rotatedGlobalFallback = dailySeededSort(allQuestions, `${todaySeed}::all`);
 
-  const selected: Question[] = [];
-  const usedIds = new Set<string>();
-  const usedTopics = new Set<string>();
-
-  // 1. Include up to 2 fresh IMAP Daily Brief questions if available
-  for (const dq of matchingDailyQuestions.slice(0, 2)) {
-    if (selected.length < DAILY_COLD_START_COUNT && !usedIds.has(dq.id)) {
-      selected.push(dq);
-      usedIds.add(dq.id);
-      usedTopics.add(dq.topicId);
-    }
-  }
-
-  // 2. Pick distinct-topic deceptive classics rotated for today's date
   for (const candidateList of [rotatedPrimary, rotatedExamFallback, rotatedGlobalFallback]) {
     for (const q of candidateList) {
       if (selected.length >= DAILY_COLD_START_COUNT) break;
@@ -469,6 +537,49 @@ export function selectWarmupSet(
 
 // --- Diagnosis: find weakest topic ---
 
+function resolveTopicMeta(
+  topicId: string,
+  topics: Topic[]
+): { topicId: string; topicName: string; subjectName: string } | null {
+  const exact = topics.find(t => t.id === topicId);
+  if (exact) {
+    return {
+      topicId: exact.id,
+      topicName: exact.topicName,
+      subjectName: exact.subjectName,
+    };
+  }
+  const focusHit = getFocusTopics().find(ft => ft.topicId === topicId || ft.id === topicId);
+  if (focusHit) {
+    return {
+      topicId: focusHit.topicId,
+      topicName: focusHit.topicName,
+      subjectName: focusHit.subjectName,
+    };
+  }
+  if (topicId.startsWith('daily_')) {
+    const dailyQ = getQuestions().find(q => q.topicId === topicId && (q.topicName || q.subjectName));
+    if (dailyQ) {
+      return {
+        topicId,
+        topicName: dailyQ.topicName || dailyQ.subjectName || 'Daily Brief Focus',
+        subjectName: dailyQ.subjectName || 'Daily Cold Start',
+      };
+    }
+    const pack = getDailyPacks().find(
+      p => topicId === `daily_${p.examCategory}_${p.packDate}` || topicId.startsWith(`daily_${p.examCategory}_${p.packDate}_`)
+    );
+    if (pack) {
+      return {
+        topicId,
+        topicName: pack.mainTopic || 'Daily Brief Focus',
+        subjectName: pack.subjectName || pack.examName || 'Daily Brief',
+      };
+    }
+  }
+  return null;
+}
+
 export function diagnoseWeakTopic(
   results: { questionId: string; topicId: string; rating: RecallRating }[],
   exam: ExamCategory
@@ -480,13 +591,11 @@ export function diagnoseWeakTopic(
     .filter(r => r.rating === 'missed')
     .map(r => r.topicId);
 
-  if (missedTopicIds.length > 0) {
-    const topic = topics.find(t => t.id === missedTopicIds[0]);
-    if (topic) {
+  for (const tid of missedTopicIds) {
+    const meta = resolveTopicMeta(tid, topics);
+    if (meta) {
       return {
-        topicId: topic.id,
-        topicName: topic.topicName,
-        subjectName: topic.subjectName,
+        ...meta,
         reason: 'You missed this during warm-up. A focused session today will turn this into high-accuracy points.',
       };
     }
@@ -497,13 +606,11 @@ export function diagnoseWeakTopic(
     .filter(r => r.rating === 'unsure')
     .map(r => r.topicId);
 
-  if (unsureTopicIds.length > 0) {
-    const topic = topics.find(t => t.id === unsureTopicIds[0]);
-    if (topic) {
+  for (const tid of unsureTopicIds) {
+    const meta = resolveTopicMeta(tid, topics);
+    if (meta) {
       return {
-        topicId: topic.id,
-        topicName: topic.topicName,
-        subjectName: topic.subjectName,
+        ...meta,
         reason: 'You hesitated here during warm-up. The intuition is there — practicing the specific problem patterns will lock it down.',
       };
     }
@@ -716,6 +823,7 @@ export interface DailyPackSummary {
     status?: 'to_practice' | 'in_progress' | 'mastered';
   }[];
   agendaTasks: { title: string; estimatedMinutes?: number }[];
+  currentAffairs?: CurrentAffairItem[];
   unmockedBlueprintId?: string | null;
 }
 
@@ -741,12 +849,43 @@ export interface NudgeBootstrapPayload {
   }[];
   customTopics?: FocusTopic[];
   questionHistory?: Record<string, { timestamp: string; rating: RecallRating }[]>;
+  notes?: StudyNoteItem[];
 }
 
 const DAILY_PACKS_KEY = 'nudge_daily_packs_cache_v1';
 const EXAM_PREF_KEY = 'nudge_exam_stage_pref_v1';
+const ACTIVE_USER_KEY = 'nudge_active_user_id_v1';
+const STUDY_NOTES_KEY = 'nudge_study_notes_v1';
 const VALID_EXAM_SET = new Set<ExamCategory>(['all', 'ssc_cgl', 'banking', 'gate', 'semester']);
 let cloudSyncActive = false;
+
+export function clearNudgeLocalWorkspaceCache(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const keysToRemove: string[] = [
+      STORAGE_KEYS.topics,
+      STORAGE_KEYS.questions,
+      STORAGE_KEYS.stats,
+      STORAGE_KEYS.sessions,
+      STORAGE_KEYS.focusTopics,
+      STORAGE_KEYS.dailyLogs,
+      DAILY_PACKS_KEY,
+      ACTIVE_USER_KEY,
+      STUDY_NOTES_KEY,
+    ];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(STORAGE_KEYS.dailyAgenda)) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function getSavedExamPreference(userId?: number): { exam: ExamCategory; stage: string } {
   if (typeof window === 'undefined') return { exam: 'all', stage: 'all' };
@@ -919,7 +1058,8 @@ export function getUnmockedTestUrl(
   topicName?: string,
   problemType?: string,
   stage?: string,
-  subjectName?: string
+  subjectName?: string,
+  subtypeDetails?: { tags?: string[]; forms?: string[]; tip?: string }
 ): string {
   const base =
     (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_UNMOCKED_URL) || '/home';
@@ -930,6 +1070,22 @@ export function getUnmockedTestUrl(
   if (subjectName) params.set('subject', subjectName);
   if (topicName) params.set('topic', topicName);
   if (problemType) params.set('type', problemType);
+  if (subtypeDetails?.tags && subtypeDetails.tags.length > 0) {
+    params.set('tags', subtypeDetails.tags.join(','));
+  }
+  if (subtypeDetails?.forms && subtypeDetails.forms.length > 0) {
+    const joined = subtypeDetails.forms
+      .slice(0, 3)
+      .map(s => s.replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .join(' ;; ');
+    if (joined) {
+      params.set('forms', joined.slice(0, 600));
+    }
+  }
+  if (subtypeDetails?.tip && subtypeDetails.tip.trim()) {
+    params.set('tip', subtypeDetails.tip.replace(/\s+/g, ' ').trim().slice(0, 300));
+  }
   const sep = base.includes('?') ? '&' : '?';
   return `${base}${sep}${params.toString()}`;
 }
@@ -938,21 +1094,38 @@ export async function syncWarmupCompleteToServer(
   results: { questionId: string; topicId: string; rating: RecallRating; timeSpentSec: number }[],
   exam: ExamCategory,
   energy: EnergyLevel
-): Promise<void> {
-  if (!cloudSyncActive || typeof window === 'undefined') return;
+): Promise<{ xp?: number } | null> {
+  if (!cloudSyncActive || typeof window === 'undefined') return null;
   try {
-    await fetch('/api/nudge/warmup/complete', {
+    const res = await fetch('/api/nudge/warmup/complete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ results, exam, energy }),
+      body: JSON.stringify({ results, exam, energy, date: getTodayKey() }),
     });
+    if (!res.ok) return null;
+    return await res.json();
   } catch {
     // Silent fallback — local state already persisted
+    return null;
   }
 }
 
 export function hydrateWorkspaceFromServer(payload: NudgeBootstrapPayload): void {
   if (typeof window === 'undefined' || !payload) return;
+
+  // Reset user-scoped local caches if switching accounts in the same browser
+  if (payload.user) {
+    try {
+      const prevUid = localStorage.getItem(ACTIVE_USER_KEY);
+      const nextUid = String(payload.user.id);
+      if (prevUid && prevUid !== nextUid) {
+        clearNudgeLocalWorkspaceCache();
+      }
+      localStorage.setItem(ACTIVE_USER_KEY, nextUid);
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   // 1. Daily IMAP packs apply to both guests & logged-in users
   if (Array.isArray(payload.dailyPacks)) {
@@ -982,9 +1155,15 @@ export function hydrateWorkspaceFromServer(payload: NudgeBootstrapPayload): void
     const currentFocus = getFocusTopics();
     const withoutStaleDaily = currentFocus.filter(ft => !ft.id.startsWith('daily_focus_'));
     const dailyFocusTopics: FocusTopic[] = payload.dailyPacks
-      .filter(p => p.mainTopic && (p.focusPatterns?.length > 0 || p.warmupQuestions?.length > 0))
-      .map(pack => ({
-        id: `daily_focus_${pack.packDate}_${pack.examCategory}`,
+      .filter(
+        p =>
+          p.mainTopic &&
+          (p.focusPatterns?.length > 0 ||
+            p.warmupQuestions?.length > 0 ||
+            (p.currentAffairs?.length || 0) > 0)
+      )
+      .map((pack, packIdx) => ({
+        id: `daily_focus_${pack.packDate}_${pack.examCategory}_${packIdx + 1}`,
         topicId: `daily_${pack.examCategory}_${pack.packDate}`,
         topicName: `Daily Brief: ${pack.mainTopic}`,
         subjectName: pack.subjectName || pack.examName,
@@ -1083,18 +1262,24 @@ export function hydrateWorkspaceFromServer(payload: NudgeBootstrapPayload): void
   const problemFallbackMap = new Map(
     (payload.syllabusProgress || []).map(p => [p.problem_id, p])
   );
-  const hydratedFocus = Array.from(baseMap.values()).map(topic => ({
-    ...topic,
-    problemTypes: topic.problemTypes.map(pt => {
-      const srv = progressMap.get(`${topic.id}::${pt.id}`) || problemFallbackMap.get(pt.id);
+  const hydratedFocus = Array.from(baseMap.values()).map(topic => {
+    const problemTypes = topic.problemTypes.map(pt => {
+      const srv =
+        progressMap.get(`${topic.id}::${pt.id}`) ||
+        (pt.id.startsWith('pt_custom_') ? undefined : problemFallbackMap.get(pt.id));
       if (!srv) return pt;
       return {
         ...pt,
         status: srv.status,
         isStriked: Boolean(srv.is_striked),
       };
-    }),
-  }));
+    });
+    return {
+      ...topic,
+      problemTypes,
+      isCompleted: problemTypes.length > 0 && problemTypes.every(p => p.isStriked || p.status === 'mastered'),
+    };
+  });
   saveFocusTopics(hydratedFocus);
 
   // Merge question history
@@ -1105,4 +1290,113 @@ export function hydrateWorkspaceFromServer(payload: NudgeBootstrapPayload): void
     });
     saveQuestions(updatedQs);
   }
+
+  // Merge study notes & checkboxes
+  if (Array.isArray(payload.notes)) {
+    saveStudyNotes(payload.notes);
+  }
+}
+
+// ====================================================
+// STUDY NOTES & CHECKBOX POINTS
+// ====================================================
+
+export function getStudyNotes(): StudyNoteItem[] {
+  return load<StudyNoteItem[]>(STUDY_NOTES_KEY, []);
+}
+
+function saveStudyNotes(notes: StudyNoteItem[]): void {
+  save(STUDY_NOTES_KEY, notes);
+}
+
+export function addStudyNote(
+  content: string,
+  kind: StudyNoteKind = 'note',
+  topicTag?: string
+): StudyNoteItem[] {
+  const trimmed = content.trim();
+  if (!trimmed) return getStudyNotes();
+  const now = Date.now();
+  const item: StudyNoteItem = {
+    id: `note_${now}_${Math.random().toString(36).slice(2, 6)}`,
+    kind,
+    content: trimmed,
+    topicTag: topicTag?.trim() || undefined,
+    isChecked: false,
+    isPinned: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const updated = [item, ...getStudyNotes()];
+  saveStudyNotes(updated);
+  postCloudSync('/api/nudge/notes', 'POST', item);
+  return updated;
+}
+
+function updateStudyNoteFields(
+  id: string,
+  patch: Partial<Pick<StudyNoteItem, 'content' | 'kind' | 'topicTag' | 'isChecked' | 'isPinned'>>
+): StudyNoteItem[] {
+  const now = Date.now();
+  const updated = getStudyNotes().map(item =>
+    item.id === id
+      ? {
+          ...item,
+          ...patch,
+          updatedAt: now,
+        }
+      : item
+  );
+  saveStudyNotes(updated);
+  postCloudSync('/api/nudge/notes', 'PATCH', { id, ...patch, updatedAt: now });
+  return updated;
+}
+
+export function toggleStudyNoteCheck(id: string): StudyNoteItem[] {
+  const target = getStudyNotes().find(n => n.id === id);
+  if (!target) return getStudyNotes();
+  return updateStudyNoteFields(id, { isChecked: !target.isChecked });
+}
+
+export function toggleStudyNoteKind(id: string): StudyNoteItem[] {
+  const target = getStudyNotes().find(n => n.id === id);
+  if (!target) return getStudyNotes();
+  const nextKind: StudyNoteKind = target.kind === 'checkbox' ? 'note' : 'checkbox';
+  return updateStudyNoteFields(id, {
+    kind: nextKind,
+    isChecked: nextKind === 'note' ? false : target.isChecked,
+  });
+}
+
+export function toggleStudyNotePin(id: string): StudyNoteItem[] {
+  const target = getStudyNotes().find(n => n.id === id);
+  if (!target) return getStudyNotes();
+  return updateStudyNoteFields(id, { isPinned: !target.isPinned });
+}
+
+export function updateStudyNoteContent(
+  id: string,
+  content: string,
+  topicTag?: string
+): StudyNoteItem[] {
+  const trimmed = content.trim();
+  if (!trimmed) return getStudyNotes();
+  return updateStudyNoteFields(id, {
+    content: trimmed,
+    topicTag: topicTag === undefined ? undefined : topicTag.trim() || undefined,
+  });
+}
+
+export function removeStudyNote(id: string): StudyNoteItem[] {
+  const updated = getStudyNotes().filter(item => item.id !== id);
+  saveStudyNotes(updated);
+  postCloudSync(`/api/nudge/notes?id=${encodeURIComponent(id)}`, 'DELETE');
+  return updated;
+}
+
+export function clearCheckedStudyNotes(): StudyNoteItem[] {
+  const updated = getStudyNotes().filter(item => !item.isChecked);
+  saveStudyNotes(updated);
+  postCloudSync('/api/nudge/notes?clearChecked=1', 'DELETE');
+  return updated;
 }

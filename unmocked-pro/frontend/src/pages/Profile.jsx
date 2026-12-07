@@ -278,12 +278,12 @@ const ProfileInner = () => {
         return (
             <div className={cx('profile-container', 'animate-fade-in')}>
                 <div className={cx('profile-header-back')}>
-                    <Button variant="ghost" onClick={() => navigate('/')}><ChevronLeft size={16} /> Back</Button>
+                    <Button variant="ghost" onClick={() => navigate('/home')}><ChevronLeft size={16} /> Back</Button>
                 </div>
                 <Card className={cx('error-state', 'glass')}>
                     <h2>Profile Loading Error</h2>
                     <p>⚠️ {error}</p>
-                    <Button variant="primary" onClick={() => navigate('/')}>Return to Lobby</Button>
+                    <Button variant="primary" onClick={() => navigate('/home')}>Return to Lobby</Button>
                 </Card>
             </div>
         );

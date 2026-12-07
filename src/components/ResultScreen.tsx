@@ -8,10 +8,10 @@ import {
   IconTarget,
   IconBolt,
   IconFlame,
+  IconNote,
   IconStatusDone,
   IconStatusHalf,
   IconStatusOpen,
-  IconArrowRight,
   IconArrowLeft,
   IconExternal,
 } from './Icons';
@@ -35,7 +35,7 @@ interface ResultScreenProps {
     subjectName: string;
     reason: string;
   } | null;
-  onOpenStudyHub: (prefillTopic?: string) => void;
+  onOpenNotes: (prefillTopic?: string) => void;
   onGoHome: () => void;
   stats: {
     streakDays: number;
@@ -51,7 +51,7 @@ export default function ResultScreen({
   exam = 'all',
   stage = 'all',
   recommendation,
-  onOpenStudyHub,
+  onOpenNotes,
   onGoHome,
   stats,
 }: ResultScreenProps) {
@@ -190,40 +190,35 @@ export default function ResultScreen({
 
       {/* Actions */}
       <div className="mt-auto space-y-2.5">
-        <button
-          onClick={() => onOpenStudyHub(recommendation?.topicName)}
-          className="w-full py-4 rounded-2xl bg-[var(--accent)] text-white font-bold text-sm tracking-tight transition-smooth hover:bg-[var(--accent-hover)] active:scale-[0.97] inline-flex items-center justify-center gap-2 shadow-md"
-        >
-          <span>
-            {recommendation
-              ? `Start Day's Study: ${recommendation.topicName}`
-              : "Open Daily Study Workspace & Timer"}
-          </span>
-          <IconArrowRight size={16} />
-        </button>
-
         <a
           href={getUnmockedTestUrl(exam, recommendation?.topicName, undefined, stage, recommendation?.subjectName)}
-          className="w-full py-3 rounded-2xl border border-[var(--sage-border)] bg-[var(--sage-soft)] text-[var(--sage)] font-bold text-xs transition-smooth hover:bg-[var(--sage)] hover:text-white active:scale-[0.97] inline-flex items-center justify-center gap-2"
+          className="w-full py-4 rounded-2xl bg-[var(--accent)] text-white font-bold text-sm tracking-tight transition-smooth hover:bg-[var(--accent-hover)] active:scale-[0.97] inline-flex items-center justify-center gap-2 shadow-md"
         >
           <span>
             {recommendation
               ? `Take ${recommendation.topicName} Mock Test`
               : 'Open Mock Tests in UnMocked Pro'}
           </span>
-          <IconExternal size={14} />
+          <IconExternal size={15} />
         </a>
 
         <button
-          onClick={() => onOpenStudyHub()}
-          className="w-full py-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-glass)] text-[var(--text-secondary)] font-medium text-xs transition-smooth hover:bg-[var(--surface)] hover:text-[var(--text-primary)] active:scale-[0.97]"
+          type="button"
+          onClick={() => onOpenNotes(recommendation?.topicName)}
+          className="w-full py-3 rounded-2xl border border-[var(--sage-border)] bg-[var(--sage-soft)] text-[var(--sage)] font-bold text-xs transition-smooth hover:bg-[var(--sage)] hover:text-white active:scale-[0.97] inline-flex items-center justify-center gap-2 cursor-pointer"
         >
-          View All Topics & Problem Types Focus List
+          <IconNote size={14} />
+          <span>
+            {recommendation
+              ? `Jot Points in Notes: ${recommendation.topicName}`
+              : 'Open Study Notes & Checkboxes'}
+          </span>
         </button>
 
         <button
+          type="button"
           onClick={onGoHome}
-          className="w-full py-2.5 text-[var(--text-tertiary)] font-medium text-xs transition-smooth hover:text-[var(--text-secondary)] inline-flex items-center justify-center gap-1.5"
+          className="w-full py-2.5 text-[var(--text-tertiary)] font-medium text-xs transition-smooth hover:text-[var(--text-secondary)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <IconArrowLeft size={13} />
           <span>Back to Nudge Home</span>

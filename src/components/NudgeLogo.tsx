@@ -112,7 +112,7 @@ export default function NudgeLogo({
     <div className={`inline-flex items-center gap-2.5 group ${className}`}>
       <NudgeLogoMark
         size={size}
-        className="transition-transform duration-300 ease-out group-hover:scale-[1.04] group-hover:-rotate-2 drop-shadow-xs"
+        className="transition-transform duration-300 ease-out group-hover:scale-[1.04] group-hover:-rotate-2 drop-shadow-sm"
       />
       {showWordmark && (
         <div className="flex flex-col leading-none">

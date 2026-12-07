@@ -67,17 +67,18 @@ function openWorkerDb() {
             warmup_questions_json TEXT NOT NULL DEFAULT '[]',
             focus_patterns_json TEXT NOT NULL DEFAULT '[]',
             agenda_tasks_json TEXT NOT NULL DEFAULT '[]',
+            current_affairs_json TEXT NOT NULL DEFAULT '[]',
             unmocked_blueprint_id TEXT,
             raw_email_subject TEXT,
             source_sender TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE(pack_date, exam_category)
+            UNIQUE(pack_date, exam_category, exam_name)
           )
-        `,
-          (tableErr) => {
-            if (tableErr) reject(tableErr);
-            else resolve(db);
-          }
+        `
+        );
+        db.run(
+          "ALTER TABLE nudge_daily_packs ADD COLUMN current_affairs_json TEXT NOT NULL DEFAULT '[]'",
+          () => resolve(db)
         );
       });
     });

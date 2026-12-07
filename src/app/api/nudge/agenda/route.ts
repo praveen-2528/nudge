@@ -9,16 +9,28 @@ export async function POST(req: NextRequest) {
 
   try {
     const item = await req.json();
+    const id = String(item?.id || '').trim();
+    const title = String(item?.title || '').trim();
+    if (!id || !title) {
+      return NextResponse.json({ error: 'Agenda id and title are required.' }, { status: 400 });
+    }
     const agendaDate = String(item.date || getTodayDateString());
     await dbRun(
-      `INSERT OR REPLACE INTO nudge_agenda_items
+      `INSERT INTO nudge_agenda_items
        (id, user_id, agenda_date, title, estimated_minutes, is_completed, is_user_added, source_topic_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, id) DO UPDATE SET
+         agenda_date = excluded.agenda_date,
+         title = excluded.title,
+         estimated_minutes = excluded.estimated_minutes,
+         is_completed = excluded.is_completed,
+         is_user_added = excluded.is_user_added,
+         source_topic_id = excluded.source_topic_id`,
       [
-        String(item.id),
+        id,
         user.id,
         agendaDate,
-        String(item.title),
+        title,
         Number(item.estimatedMinutes || 25),
         item.isCompleted ? 1 : 0,
         item.isUserAdded === false ? 0 : 1,

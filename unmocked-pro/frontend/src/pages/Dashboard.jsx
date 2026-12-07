@@ -1,15 +1,292 @@
 import { useState, useEffect, useRef } from 'react';
-import { BookOpen, Clock, Settings, Users, ArrowRight, Play, ArrowLeft, FileText, CheckCircle2, ChevronRight, Copy, AlertCircle, Edit2, Check, Pause, Trash2, MessageCircle, Send, XCircle, RefreshCw } from "lucide-react";
+import { BookOpen, Clock, Settings, Users, ArrowRight, Play, ArrowLeft, FileText, CheckCircle2, ChevronRight, Copy, AlertCircle, Edit2, Check, Pause, Trash2, MessageCircle, Send, XCircle } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { socket } from '../socket';
-import { sscFacts as loadingFacts } from '../utils/sscFacts';
 import GlobalRoomReviews from '../components/GlobalRoomReviews';
 import useAuthStore from '../store/useAuthStore';
 import useChatStore from '../store/useChatStore';
 import Tilt from 'react-parallax-tilt';
-import { motion, AnimatePresence } from 'framer-motion';
-import { parsePsvQuestions, parseQuizDuelPsv, shuffleQuestionBlocks, stripCodeFencesAndNoise } from '../utils/questionUtils';
+import { motion } from 'framer-motion';
+import { parsePsvQuestions, parseQuizDuelPsv, shuffleQuestionBlocks } from '../utils/questionUtils';
+
+const SECTION_BUCKETS = [
+  {
+    id: 'computer',
+    keys: [
+      'computer', 'hardware', 'peripherals', 'software', 'operating system', 'windows',
+      'ms office', 'ms word', 'ms excel', 'ms powerpoint', 'access', 'outlook',
+      'internet', 'networking', 'sql', 'dbms', 'abbreviations', 'cybersecurity',
+      'malware', 'phishing', 'bios', 'cpu',
+    ],
+    match: /computer/i,
+  },
+  {
+    id: 'quant',
+    keys: [
+      'quant', 'math', 'numerical', 'arithmetic', 'algebra', 'geom', 'trig', 'mensur',
+      'data interp', 'statistics', 'probability', 'number system', 'simplification',
+      'percentage', 'ratio', 'average', 'profit', 'interest', 'mixture', 'partnership',
+      'time and work', 'speed and distance', 'ages', 'quadratic', 'surds', 'inequalities',
+      'remainder', 'triangles', 'circles', '2d figures', '3d solids', 'heights',
+    ],
+    match: /quant|math|numerical/i,
+  },
+  { id: 'reasoning', keys: ['reason', 'intelligence', 'puzzle', 'syllog', 'seating', 'coding'], match: /reason|intelligence/i },
+  {
+    id: 'english',
+    keys: [
+      'english', 'comprehension', 'reading', 'grammar', 'vocab', 'cloze', 'essay', 'letter',
+      'para jumbles', 'voice', 'narration', 'synonym', 'antonym', 'idiom', 'spelling',
+      'phrasal', 'error spotting', 'sentence improvement', 'blanks', 'usage',
+    ],
+    match: /english|essay|letter/i,
+  },
+  {
+    id: 'awareness',
+    keys: [
+      'awareness', 'general studies', 'polity', 'history', 'geography', 'science',
+      'physics', 'chemistry', 'biology', 'economy', 'static', 'gk', 'current affairs',
+    ],
+    match: /awareness|general studies|\bga\b/i,
+  },
+];
+
+function classifySectionBucket(subjectName, topicsText = '') {
+  const raw = `${subjectName || ''} ${topicsText || ''}`.toLowerCase();
+  if (!raw.trim()) return 'general';
+  if (/^ga\b|\bga\s*·/i.test(String(subjectName || '').trim())) return 'awareness';
+  for (const b of SECTION_BUCKETS) {
+    if (b.match.test(subjectName || '') || b.keys.some(k => raw.includes(k))) {
+      return b.id;
+    }
+  }
+  return 'general';
+}
+
+const VIRTUAL_COMPUTER_SECTION = {
+  name: 'Computer Knowledge',
+  questions: 20,
+  duration: 15,
+  topics: [
+    'Computer Basics & Classification',
+    'Hardware & Peripherals',
+    'Software & Programming Basics',
+    'Operating Systems (Windows)',
+    'MS Word',
+    'MS Excel',
+    'MS PowerPoint',
+    'Internet, Browsers, Email & Networking',
+    'Database & SQL Basics',
+    'Abbreviations & Terminology',
+    'Cybersecurity & IT Awareness',
+  ],
+};
+
+function getTopicModeSections(bp) {
+  const base = Array.isArray(bp?.sections) ? bp.sections : [];
+  if (
+    bp?.exam_id?.includes('SSC-CGL-T2') &&
+    !base.some(sec => /computer/i.test(sec?.name || ''))
+  ) {
+    return [...base, VIRTUAL_COMPUTER_SECTION];
+  }
+  return base;
+}
+
+function buildDescriptivePrompt({ examName, subjectName, qCount, topicsList, nudgeRemedial }) {
+  const isLetter = /letter/i.test(subjectName);
+  const isTenMark = /10\s*mark/i.test(subjectName);
+  const wordTarget = isLetter || isTenMark ? 150 : 250;
+
+  let prompt = `Act as an expert examiner for the ${examName} exam.\n`;
+  if (topicsList.length > 0) {
+    prompt += `Generate EXACTLY ${qCount} descriptive questions for section "${subjectName}", distributed evenly across these topics: ${topicsList.join(', ')}.\n`;
+  } else {
+    prompt += `Generate EXACTLY ${qCount} descriptive questions for "${subjectName}".\n`;
+  }
+  prompt += `Mirror authentic ${examName} rigor, multi-dimensional depth, and directive verbs (Critically Analyze / Discuss / Evaluate / Formal Format).\n\n`;
+
+  if (nudgeRemedial) {
+    prompt += `NUDGE REMEDIAL FOCUS:\n- The student specifically flagged "${nudgeRemedial}" as a weak area. Emphasize conceptual nuance, boundary conditions, and common analytical blind spots on this theme.\n\n`;
+  }
+
+  prompt += `CRITICAL INSTRUCTIONS FOR DESCRIPTIVE EXAMS:\n`;
+  prompt += `1. SUBJECTIVE ONLY: Do NOT generate multiple-choice options.\n`;
+  if (isLetter) {
+    prompt += `2. FORMAL LETTER STRUCTURE: Require proper formal letter structure (Sender, Recipient, Subject, Salutation, Body, Sign-off formatted with <br/>) within ~${wordTarget} words.\n`;
+  } else {
+    prompt += `2. ANALYTICAL DEPTH: Require structured multi-dimensional analysis (Context/Intro, Core Arguments + Constitutional/Economic/Data evidence, Way Forward) calibrated to ~${wordTarget} words per answer.\n`;
+  }
+  prompt += `3. KEYWORDS FOR LOCAL GRADING (CRITICAL): Think of 2 DIFFERENT VALID ANSWER ANGLES (Primary and Alternate). For each variant, list 10-15 scoring keywords/synonyms mixing core conceptual terms with concrete data points, schemes, articles, or committees. Separate the two keyword sets with the exact string " ::: " in Expected_Keywords (e.g., kw1, kw2 ::: kw3, kw4). Never use "|" inside this column.\n`;
+  prompt += `4. MODEL ANSWERS (~${wordTarget} WORDS EACH): Include BOTH variants in Model_Answer using clean HTML: <strong>Primary Answer (~${wordTarget} words)</strong><br/><br/>...<br/><br/><strong>Alternate Answer (~${wordTarget} words)</strong>. Never use Markdown "###" headings inside text.\n\n`;
+
+  prompt += `FORMAT RULES:\n`;
+  prompt += `1. Output ONLY raw Pipe-Separated Values (|) rows. No conversational text or markdown code fences (\`\`\`).\n`;
+  prompt += `2. DELIMITER SAFETY: Never use "|" or "###" inside Question_Text, Expected_Keywords, or Model_Answer. Never wrap cells in extra double quotes.\n`;
+  prompt += `3. Append "###" at the VERY END of EVERY row.\n`;
+  prompt += `4. ROW STRUCTURE: Q||[Question_Text]|[Expected_Keywords]|[Detailed_Model_Answer]###\n`;
+  prompt += `5. Generate EXACTLY ${qCount} Q rows.\n\n`;
+  prompt += `FORMAT HEADERS (Do not change columns):\nRow_Type|Passage_ID|Question_Text|Expected_Keywords|Model_Answer###\n\n`;
+  prompt += `EXAMPLE:\nQ||Discuss the impact of digital public infrastructure on financial inclusion in India. (${wordTarget} words)|UPI, Jan Dhan, Aadhaar, last-mile delivery, DBT, JAM trinity ::: fintech, digital literacy, MSME credit, regulatory sandbox, interoperability|<strong>Primary Answer (~${wordTarget} words)</strong><br/><br/>Digital Public Infrastructure (DPI)...<br/><br/><strong>Alternate Answer (~${wordTarget} words)</strong><br/><br/>India's modular fintech stack...###\n\n`;
+  return prompt;
+}
+
+function getExamSectionGuidance({ examId, secBucket, qCount, subtypeFocus }) {
+  const focusText = `${subtypeFocus?.topic || ''} ${subtypeFocus?.type || ''}`.toLowerCase();
+  const isDiFocus = /data interpretation|\btables?\b|\bbar graph|\bline graph|\bpie chart|\bmixed chart|\bhistogram|\bcaselet/i.test(focusText);
+  const isCaseletFocus = /caselet/i.test(focusText);
+  const isRcOrClozeFocus = /reading comprehension|cloze test/i.test(focusText);
+
+  if (secBucket === 'computer') {
+    return {
+      title: 'SSC CGL TIER 2 COMPUTER KNOWLEDGE RULES:',
+      allowDiCharts: false,
+      allowPassages: false,
+      rules: [
+        'Match SSC CGL Tier 2 Module-I Computer Knowledge rigor (20 Qs in 15 min, qualifying cut-off paper).',
+        'Test authentic MS Office shortcuts & tools (Word Ctrl+E/J/Format Painter/Mail Merge, Excel $A$1/COUNTA/VLOOKUP/row limits, PowerPoint F5/Shift+F5/transitions), Windows OS shortcuts/file naming rules, CPU/memory hierarchy/units, protocols (SMTP/POP3/IMAP/DNS/HTTP vs HTTPS), network devices, SQL categories (DDL/DML/DCL/TCL & clauses), and cybersecurity/IT Act/Digital India facts.',
+        'Include realistic look-alike shortcut and abbreviation traps (Ctrl+E vs Ctrl+C, RAM vs Cache, DELETE vs DROP, phishing vs smishing).',
+      ],
+    };
+  }
+
+  if (examId.includes('UPSC-PRE')) {
+    return {
+      title: 'UPSC PRELIMS SPECIFIC RULES:',
+      allowDiCharts: false,
+      allowPassages: false,
+      rules: [
+        'Mix modern UPSC Prelims formats: "How many of the statements given above is/are correct? (Only one / Only two / All three / None)", Statement-I & Statement-II pairs (testing causal linkage), and classical multi-statement options separated with \\n.',
+        'Build conceptual constitutional scenarios, chronological ordering, geographical mapping, environment/species traps, and applied science — avoid rote one-line trivia.',
+        'Do NOT generate Data Interpretation (DI) charts or arithmetic puzzles for GS Paper 1.',
+      ],
+    };
+  }
+
+  if (examId.includes('IBPS') || examId.includes('SBI')) {
+    const bySection = {
+      quant: {
+        allowDiCharts: true,
+        allowPassages: true,
+        rules: [
+          qCount >= 10
+            ? 'Include at least one linked DI set: 1 D chart -> 5 DQ questions (prefer Missing Table, Mixed DI, or Stacked Bar) OR 1 Caselet P passage -> 5 PQ questions — never generate orphan 1-question charts.'
+            : 'Use D/DQ for chart-based DI or P/PQ for Caselet DI sets where relevant.',
+          'Mix Quantity I vs Quantity II comparison, Data Sufficiency (Statements I & II separated by \\n), Wrong/Missing Number Series, and multi-stage Arithmetic.',
+        ],
+      },
+      reasoning: {
+        allowDiCharts: false,
+        allowPassages: true,
+        rules: [
+          qCount >= 8
+            ? 'Group Seating Arrangements, Floor/Box/Scheduling puzzles cleanly using 1 P row -> 5 linked PQ questions. Verify clues yield a single unique arrangement.'
+            : 'Use P/PQ for multi-clue puzzles and seating sets; verify a unique arrangement before writing options.',
+          'Mix Syllogisms ("Only a few" / "Possibility"), Coded Inequalities wrapped in \\( ... \\), Blood Relations, and Input-Output / Direction Sense separated cleanly with \\n.',
+        ],
+      },
+      english: {
+        allowDiCharts: false,
+        allowPassages: true,
+        rules: [
+          qCount >= 8
+            ? 'Include 1 P Reading Comprehension or 5-blank Cloze passage followed by linked PQ questions.'
+            : 'Use P/PQ if generating Reading Comprehension or Cloze sets.',
+          'Mix Para-Jumbles (labeled A, B, C, D with \\n), Word Swap, Phrase Replacement, Connectors, and split-segment Error Spotting (never use "|" inside sentences).',
+        ],
+      },
+      awareness: {
+        allowDiCharts: false,
+        allowPassages: false,
+        rules: [
+          'Focus on RBI monetary policy tools, Banking/Financial awareness, priority-sector norms, Union Budget/schemes, and multi-statement traps linking static facts with current policy.',
+        ],
+      },
+    };
+    return {
+      title: 'BANKING EXAM SPECIFIC RULES:',
+      ...(bySection[secBucket] || {
+        allowDiCharts: secBucket !== 'awareness',
+        allowPassages: true,
+        rules: [
+          'Use linked D/DQ sets for Data Interpretation and P/PQ sets for puzzles, caselets, or passages.',
+          'Keep banking-grade speed traps and statement-sufficiency reasoning sharp.',
+        ],
+      }),
+    };
+  }
+
+  if (examId.includes('SSC') || examId.includes('RRB')) {
+    const bySection = {
+      quant: {
+        allowDiCharts: isDiFocus ? !isCaseletFocus : !subtypeFocus?.topic && qCount >= 12 ? true : isDiFocus,
+        allowPassages: isCaseletFocus,
+        rules: isDiFocus
+          ? [
+              isCaseletFocus
+                ? `Generate Caselet Data Interpretation sets using 1 P row -> 4-5 linked PQ questions matching "${subtypeFocus.type}".`
+                : `Generate linked Data Interpretation sets using D rows -> DQ questions specifically matching the chart style "${subtypeFocus.type}" (set JSON "type" accordingly: bar, line, pie, table, stacked_bar, or mixed).`,
+              'Keep calculations hand-solvable in ~45-60 seconds per question using clean ratios and percentages.',
+            ]
+          : [
+              'Target authentic SSC/RRB Quant: tricky arithmetic (installments, dishonest dealer, mixture replacement, work efficiency, boats/trains) and Advance Math (algebraic identities, circle/triangle geometry theorems, trigonometry values/heights, 2D/3D mensuration, coordinate geometry, statistics/probability).',
+              qCount >= 12 && !subtypeFocus?.type
+                ? 'Optionally include 1 compact Data Interpretation D row -> 3-4 DQ questions matching SSC Tier 1/2 style.'
+                : 'Keep calculations crisp and trick-driven using clean ratios or Pythagorean triples.',
+            ],
+      },
+      reasoning: {
+        allowDiCharts: false,
+        allowPassages: false,
+        rules: [
+          'Test coded mathematical operators, tricky Number/Letter Series, Semantic/Number Analogies, Syllogisms (\\n-separated), Venn/Matrix logic, and unambiguously worded spatial/dice/mirror reasoning.',
+          'Do NOT leak Quant geometry calculations or Reading Comprehension passages into Reasoning.',
+        ],
+      },
+      english: {
+        allowDiCharts: false,
+        allowPassages: isRcOrClozeFocus || (!subtypeFocus?.type && qCount >= 10),
+        rules: isRcOrClozeFocus
+          ? [
+              `Use 1 or more P passage rows (each 120-250 words cleanly matching Tier 2 level) followed by linked PQ questions that specifically test "${subtypeFocus.type}".`,
+              'Ensure passage-based stems require genuine comprehension or contextual blank resolution rather than outside trivia.',
+            ]
+          : [
+              'Test split Error Spotting ("(a) ... (b) ... (c) ... (d) No error" without "|"), Active/Passive Voice & Direct/Indirect Narration traps, PQRS Para-Jumbles (\\n-separated), Idioms/Homonyms, and contextual Vocabulary.',
+              qCount >= 10 && !subtypeFocus?.type
+                ? 'Include 1 P Cloze Test or Reading Comprehension passage -> 4-5 linked PQ questions.'
+                : 'Keep grammar/usage traps strictly authentic to SSC CGL/CHSL/Steno.',
+            ],
+      },
+      awareness: {
+        allowDiCharts: false,
+        allowPassages: false,
+        rules: [
+          'Focus on Constitutional Articles/Amendments/Schedules, historical chronology, NCERT Physics/Chemistry/Biology concepts, Geography, Economics, and non-trivial Static GK (zero Quant/Geometry).',
+        ],
+      },
+    };
+    return {
+      title: 'SSC / RRB EXAM SPECIFIC RULES:',
+      ...(bySection[secBucket] || {
+        allowDiCharts: true,
+        allowPassages: false,
+        rules: ['Match authentic SSC/RRB Tier rigor, speed-tricks, and non-trivial distractors tailored to this section.'],
+      }),
+    };
+  }
+
+  return {
+    title: 'UNIVERSAL EXAM RULES:',
+    allowDiCharts: secBucket === 'quant' || secBucket === 'general',
+    allowPassages: secBucket !== 'awareness',
+    rules: [
+      'Adapt question patterns strictly to the target section and exam style.',
+      'Use D/DQ for data chart questions and P/PQ when questions share a passage, caselet, or multi-clue puzzle.',
+    ],
+  };
+}
 
 const TiltWrapper = ({ children }) => (
   <Tilt tiltMaxAngleX={2} tiltMaxAngleY={2} glareEnable={true} glareMaxOpacity={0.1} glarePosition="all" scale={1.01} transitionSpeed={1500} tiltReverse={true}>
@@ -30,6 +307,8 @@ export default function Dashboard() {
   const [availableDates, setAvailableDates] = useState([]);
   const [currentDate, setCurrentDate] = useState('');
   const [selectedExamTab, setSelectedExamTab] = useState('');
+  const [showDailyCaPanel, setShowDailyCaPanel] = useState(false);
+  const [selectedCaType, setSelectedCaType] = useState('all');
   
   const { setActiveRoomCode, clearLobbyMessages } = useChatStore();
 
@@ -51,15 +330,11 @@ export default function Dashboard() {
   const [error, setError] = useState('');
   const [copiedSection, setCopiedSection] = useState(null);
   const [expandedSection, setExpandedSection] = useState(null);
-  const [openRouterApiKey, setOpenRouterApiKey] = useState('');
-  const [isGeneratingAI, setIsGeneratingAI] = useState(null);
+  const [nudgeFocus, setNudgeFocus] = useState(null);
   const [quizDuelTopics, setQuizDuelTopics] = useState('');
   const [quizDuelCount, setQuizDuelCount] = useState(10);
   const [quizDuelData, setQuizDuelData] = useState('');
   const [quizDuelParsed, setQuizDuelParsed] = useState(null);
-  
-  // Loading Facts State
-  const [loadingFactIndex, setLoadingFactIndex] = useState(0);
   
   // Multiplayer State
   const [playMode, setPlayMode] = useState('Solo'); // 'Solo', 'Multiplayer'
@@ -76,20 +351,23 @@ export default function Dashboard() {
   const [newRoomDesc, setNewRoomDesc] = useState('');
   const [joinRoomCode, setJoinRoomCode] = useState('');
   
-  const currentUser = JSON.parse(localStorage.getItem('unmocked_user') || '{}');
+  const authUser = useAuthStore(state => state.user);
+  const currentUser = authUser?.email ? authUser : JSON.parse(localStorage.getItem('unmocked_user') || '{}');
   const nudgeHandoffRef = useRef(false);
 
   const matchNudgeBlueprint = (bps, examParam, stageParam) => {
     if (!Array.isArray(bps) || bps.length === 0) return null;
     const e = String(examParam || '').toLowerCase();
     const s = String(stageParam || '').toLowerCase();
-    if (!e || e === 'all') return null;
+    if (!e || e === 'all') {
+      return bps.find(b => b.exam_id === 'SSC-CGL-T2') || bps.find(b => b.options_count > 0) || bps[0];
+    }
 
     if (e === 'ssc_cgl') {
-      if (s === 'tier_2') {
-        return bps.find(b => b.exam_id === 'SSC-CGL-T2') || bps.find(b => b.exam_id?.includes('SSC-CGL'));
+      if (s === 'tier_1') {
+        return bps.find(b => b.exam_id === 'SSC-CGL-T1') || bps.find(b => b.exam_id?.includes('SSC-CGL'));
       }
-      return bps.find(b => b.exam_id === 'SSC-CGL-T1') || bps.find(b => b.exam_id?.includes('SSC-CGL'));
+      return bps.find(b => b.exam_id === 'SSC-CGL-T2') || bps.find(b => b.exam_id === 'SSC-CGL-T1') || bps.find(b => b.exam_id?.includes('SSC-CGL'));
     }
     if (e === 'banking') {
       if (s === 'mains') {
@@ -104,7 +382,7 @@ export default function Dashboard() {
   };
 
   const matchNudgeSection = (bp, subjectParam, topicParam) => {
-    const secs = bp?.sections || [];
+    const secs = getTopicModeSections(bp);
     if (secs.length === 0) return null;
     const raw = `${subjectParam || ''} ${topicParam || ''}`.toLowerCase();
     if (!raw.trim()) return secs[0];
@@ -112,57 +390,42 @@ export default function Dashboard() {
     const direct = secs.find(sec => sec.name.toLowerCase() === (subjectParam || '').toLowerCase());
     if (direct) return direct;
 
-    const buckets = [
-      {
-        keys: [
-          'quant', 'math', 'numerical', 'arithmetic', 'algebra', 'geom', 'trig', 'mensur',
-          'data interp', 'statistics', 'probability', 'number system', 'simplification',
-          'percentage', 'ratio', 'average', 'profit', 'interest', 'mixture', 'partnership',
-          'time and work', 'speed and distance', 'ages', 'quadratic', 'surds', 'inequalities',
-          'remainder', 'triangles', 'circles', '2d figures', '3d solids', 'heights',
-        ],
-        match: /quant|math|numerical/i,
-      },
-      { keys: ['reason', 'intelligence', 'puzzle', 'syllog', 'seating', 'coding'], match: /reason|intelligence/i },
-      { keys: ['english', 'comprehension', 'grammar', 'vocab', 'cloze'], match: /english/i },
-      { keys: ['awareness', 'general studies', 'polity', 'history', 'science', 'economy', 'static', 'gk'], match: /awareness|general studies/i },
-    ];
-    for (const b of buckets) {
-      if (b.keys.some(k => raw.includes(k))) {
-        const hit = secs.find(sec => b.match.test(sec.name));
-        if (hit) return hit;
-      }
+    const bucketId = classifySectionBucket(subjectParam, topicParam);
+    if (bucketId === 'computer') {
+      const compHit = secs.find(sec => /computer/i.test(sec.name));
+      if (compHit) return compHit;
+      return VIRTUAL_COMPUTER_SECTION;
+    }
+    const bucket = SECTION_BUCKETS.find(b => b.id === bucketId);
+    if (bucket) {
+      const hit = secs.find(sec => bucket.match.test(sec.name));
+      if (hit) return hit;
     }
     return secs.find(sec => (subjectParam || '').toLowerCase().split(/\s+/).some(w => w.length > 3 && sec.name.toLowerCase().includes(w))) || secs[0];
   };
 
   useEffect(() => {
-    if (!currentUser.email) {
-      window.location.href = '/';
-    } else {
+    let active = true;
+    const loadDashboardForUser = (userObj) => {
       fetchBlueprints();
-      fetch('/api/settings/openrouter_key')
-        .then(res => res.json())
-        .then(data => setOpenRouterApiKey(data.key))
-        .catch(console.error);
 
-      if (currentUser.id) {
-        fetch(`/api/test-results/${currentUser.id}`)
+      if (userObj?.id) {
+        fetch(`/api/test-results/${userObj.id}`)
           .then(res => res.json())
           .then(data => setPastTests(data))
           .catch(err => console.error(err));
-          
-        fetch(`/api/study-groups/user/${currentUser.id}`)
+
+        fetch(`/api/study-groups/user/${userObj.id}`)
           .then(res => res.json())
           .then(data => setStudyRooms(data))
           .catch(err => console.error(err));
 
-        fetch(`/api/test-session/saved/${currentUser.id}`)
+        fetch(`/api/test-session/saved/${userObj.id}`)
           .then(res => res.json())
           .then(data => setSavedTests(Array.isArray(data) ? data : []))
           .catch(err => console.error(err));
-          
-        fetch(`/api/todos/${currentUser.id}`)
+
+        fetch(`/api/todos/${userObj.id}`)
           .then(res => res.json())
           .then(data => setTodos(Array.isArray(data) ? data : []))
           .catch(err => console.error(err));
@@ -172,26 +435,39 @@ export default function Dashboard() {
             .then(res => res.json())
             .then(data => setActiveRooms(data))
             .catch(err => console.error(err));
-            
+
           fetch('/api/active-chess-rooms')
             .then(res => res.json())
             .then(data => setActiveChessRooms(data))
             .catch(err => console.error(err));
         }
       }
-    }
-  }, [currentUser.email, navigate]);
+    };
 
-  useEffect(() => {
-    let interval;
-    if (isGeneratingAI) {
-      setLoadingFactIndex(Math.floor(Math.random() * loadingFacts.length));
-      interval = setInterval(() => {
-        setLoadingFactIndex(Math.floor(Math.random() * loadingFacts.length));
-      }, 7000);
+    if (!currentUser.email) {
+      // Recover session seamlessly from shared Nudge HTTP-only session cookie if present
+      fetch('/api/nudge/auth/me')
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (!active) return;
+          if (data?.user?.email) {
+            useAuthStore.getState().setUser(data.user);
+            loadDashboardForUser(data.user);
+          } else {
+            window.location.href = '/';
+          }
+        })
+        .catch(() => {
+          if (active) window.location.href = '/';
+        });
+    } else {
+      loadDashboardForUser(currentUser);
     }
-    return () => clearInterval(interval);
-  }, [isGeneratingAI]);
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser.email, navigate]);
 
   useEffect(() => {
     socket.on('roomCreated', (data) => {
@@ -266,15 +542,20 @@ export default function Dashboard() {
     fetch(`/api/daily-updates?date=${currentDate}`)
       .then(res => res.json())
       .then(data => {
-        if (data && data.length > 0) {
-          const parsed = data.map(d => JSON.parse(d.content));
+        if (Array.isArray(data) && data.length > 0) {
+          const parsed = data
+            .map(d => {
+              try {
+                return JSON.parse(d.content);
+              } catch {
+                return null;
+              }
+            })
+            .filter(Boolean);
           setDailyUpdates(parsed);
-          
-          setDailyUpdates(current => {
-             const names = parsed.map(p => p.exam_name);
-             setSelectedExamTab(prevTab => names.includes(prevTab) ? prevTab : names[0]);
-             return parsed;
-          });
+          const names = parsed.map(p => p.exam_name || 'Daily Brief');
+          setSelectedExamTab(prevTab => (names.includes(prevTab) ? prevTab : names[0] || ''));
+          setSelectedCaType('all');
         } else {
           setDailyUpdates([]);
         }
@@ -304,15 +585,35 @@ export default function Dashboard() {
           const subjectParam = searchParams.get('subject') || '';
           const topicParam = searchParams.get('topic') || '';
           const typeParam = searchParams.get('type') || '';
+          const tagsParam = searchParams.get('tags') || '';
+          const formsParam = searchParams.get('forms') || '';
+          const tipParam = searchParams.get('tip') || '';
 
-          const matchedBp = matchNudgeBlueprint(bps, examParam, stageParam) || (topicParam || subjectParam ? bps[0] : null);
+          const matchedBp =
+            matchNudgeBlueprint(bps, examParam, stageParam) ||
+            (topicParam || subjectParam
+              ? bps.find(b => b.options_count > 0) || bps[0]
+              : null);
           if (matchedBp) {
             setSelectedBp(matchedBp);
             const matchedSec = matchNudgeSection(matchedBp, subjectParam, topicParam);
 
             if (topicParam || typeParam) {
+              setNudgeFocus({
+                exam: examParam,
+                stage: stageParam,
+                subject: subjectParam,
+                topic: topicParam,
+                type: typeParam,
+                tags: tagsParam ? tagsParam.split(',').map(s => s.trim()).filter(Boolean) : [],
+                forms: formsParam ? formsParam.split(' ;; ').map(s => s.trim()).filter(Boolean) : [],
+                tip: tipParam,
+              });
               const label = topicParam && typeParam ? `${topicParam} — ${typeParam}` : (topicParam || typeParam);
               setTestMode('Topic');
+              if (typeParam) {
+                setCustomQuestionCount(10);
+              }
               if (matchedSec) {
                 setTargetSubject(matchedSec.name);
                 setCustomDuration(matchedSec.duration || 15);
@@ -320,6 +621,7 @@ export default function Dashboard() {
               setSelectedTopics([label]);
               setSearchParams({ step: '2' }, { replace: true });
             } else if (subjectParam && matchedSec) {
+              setNudgeFocus(null);
               setTestMode('Sectional');
               setTargetSubject(matchedSec.name);
               setSearchParams({ step: '2' }, { replace: true });
@@ -358,116 +660,172 @@ export default function Dashboard() {
     const examName = selectedBp?.exam_name || 'Exam';
     const examId = selectedBp?.exam_id || '';
     const optionsCount = selectedBp?.options_count !== undefined ? selectedBp.options_count : 4;
+    const topicsList = testMode === 'Topic' && selectedTopics.length > 0 ? selectedTopics : [];
+    const secBucket = classifySectionBucket(subjectName, topicsList.join(' '));
+    const maxOptionLetter = String.fromCharCode(64 + optionsCount);
 
-    let prompt = `Act as an expert exam creator for the ${examName} exam. `;
-    
-    if (testMode === 'Topic' && selectedTopics.length > 0) {
-      prompt += `I need you to generate exactly ${qCount} ${optionsCount === 0 ? 'descriptive' : 'multiple-choice'} questions for the section "${subjectName}". The questions MUST specifically cover the following topics: ${selectedTopics.join(', ')}. `;
-    } else {
-      prompt += `I need you to generate exactly ${qCount} ${optionsCount === 0 ? 'descriptive' : 'multiple-choice'} questions for the subject/topic: "${subjectName}". `;
-    }
-    
-    prompt += `Ensure the questions closely mirror the EXACT pattern, syllabus, and extreme rigor of the actual ${examName} exam.\n\n`;
-    
-    // DESCRIPTIVE EXAMS
+    const isNudgeMatched =
+      testMode === 'Topic' &&
+      nudgeFocus &&
+      topicsList.some(t =>
+        (nudgeFocus.topic && t.toLowerCase().includes(nudgeFocus.topic.toLowerCase())) ||
+        (nudgeFocus.type && t.toLowerCase().includes(nudgeFocus.type.toLowerCase()))
+      );
+    const activeNudgeLabel = isNudgeMatched
+      ? [nudgeFocus.topic, nudgeFocus.type].filter(Boolean).join(' — ')
+      : '';
+    const activeSubtypeFocus = isNudgeMatched ? nudgeFocus : null;
+
     if (optionsCount === 0) {
-      prompt += `CRITICAL INSTRUCTIONS FOR DESCRIPTIVE EXAMS:\n`;
-      prompt += `1. This is a DESCRIPTIVE / SUBJECTIVE exam section (like UPSC Mains or IBPS PO Mains Descriptive). Do NOT generate multiple choice options.\n`;
-      prompt += `2. Deep Subject Matter: Generate highly analytical essay/descriptive questions requiring deep insight, multi-dimensional analysis, or proper letter format based on the topic.\n`;
-      prompt += `3. Keywords Generation (CRITICAL FOR LOCAL GRADING): The system uses an automated local keyword-matching grader. To ensure fair grading, you MUST think of 2 DIFFERENT POTENTIAL MODEL ANSWERS (Primary and Alternate) that a student might write. For each variant, extract 10-15 core keywords/synonyms. You MUST separate the keywords for each variant using the exact string " ::: " in the Expected_Keywords column (e.g. keyword1, keyword2 ::: keyword3, keyword4). Do NOT use pipes (|) inside this column!\n`;
-      prompt += `4. Model Answers: In the Model_Answer column, provide BOTH Detailed Model Answers (Primary Answer and One Different Correct Alternate Answer, ~250 words each). Use clean HTML tags like <strong>Primary Answer (250 words)</strong><br/><br/>...<br/><br/><strong>Alternate Answer (250 words)</strong>. Do NOT use Markdown "###" headings inside the text.\n\n`;
-
-      prompt += `FORMAT RULES:\n`;
-      prompt += `1. Output ONLY raw Pipe-Separated Values (|) rows. Do NOT include conversational intro/outro text, and do NOT wrap in markdown code fences (\`\`\`).\n`;
-      prompt += `2. DELIMITER SAFETY: The pipe character (|) is the ONLY column delimiter. NEVER use "|" or "###" inside Question_Text, Expected_Keywords, or Model_Answer. Do NOT wrap fields in extra double quotes.\n`;
-      prompt += `3. ROW DELIMITER: Append the exact string "###" at the VERY END of EVERY row (after Model_Answer).\n`;
-      prompt += `4. ROW STRUCTURE: Q||[Question_Text]|[Expected_Keywords]|[Detailed_Model_Answer]###\n`;
-      prompt += `5. Generate EXACTLY ${qCount} Q rows.\n`;
-      
-      prompt += `\nFORMAT HEADERS (Do not change columns):\nRow_Type|Passage_ID|Question_Text|Expected_Keywords|Model_Answer###\n\n`;
-      prompt += `EXAMPLE:\nQ||Discuss the impact of digital public infrastructure on financial inclusion in India. (250 words)|UPI, Jan Dhan, Aadhaar, financial inclusion, last-mile delivery, DBT ::: fintech, digital literacy, MSME credit, regulatory oversight, cybersecurity|<strong>Primary Answer (250 words)</strong><br/><br/>Digital Public Infrastructure (DPI)...<br/><br/><strong>Alternate Answer (250 words)</strong><br/><br/>India's fintech architecture...###\n\n`;
-      return prompt;
+      return buildDescriptivePrompt({
+        examName,
+        subjectName,
+        qCount,
+        topicsList,
+        nudgeRemedial: activeNudgeLabel,
+      });
     }
 
-    // MULTIPLE CHOICE EXAMS
-    prompt += `CRITICAL INSTRUCTIONS FOR RIGOR & COMPLEXITY:\n`;
-    prompt += `1. AVOID BASIC TRIVIA: The questions MUST NOT be basic definitions, direct formula applications, or simple factual lookups. They must require multi-step reasoning, critical thinking, advanced calculations, or deep conceptual understanding.\n`;
-    prompt += `2. PLAUSIBLE DISTRACTORS: The incorrect options MUST be highly plausible. They should represent common student misconceptions, intermediate calculation errors, or partial truths.\n`;
-    prompt += `3. OVERALL DIFFICULTY: The difficulty tier should strictly range from Medium-Hard to Extremely Hard.\n\n`;
-
-    // EXAM SPECIFIC TAILORING
-    if (examId.includes('UPSC-PRE')) {
-        prompt += `UPSC PRELIMS SPECIFIC RULES:\n`;
-        prompt += `- UPSC Prelims heavily features multi-statement questions. Format multi-statement questions with standard newlines like:\n`;
-        prompt += `  Consider the following statements:\n  1. [Statement 1]\n  2. [Statement 2]\n  3. [Statement 3]\n  Which of the statements given above is/are correct?\n`;
-        prompt += `- Do NOT generate Data Interpretation (DI) charts or quantitative puzzles for GS Paper 1.\n`;
-        prompt += `- Focus on chronological ordering, geographical mapping, conceptual constitutional scenarios, and applied science.\n\n`;
-    } else if (examId.includes('IBPS') || examId.includes('SBI')) {
-        prompt += `BANKING EXAM SPECIFIC RULES:\n`;
-        prompt += `- Banking exams require heavy Data Interpretation (DI), complex seating arrangements, syllogisms, and blood relations.\n`;
-        prompt += `- Use the D/DQ row format for DI charts and P/PQ row format for reading passages, caselets, and puzzles.\n\n`;
-    } else if (examId.includes('SSC') || examId.includes('RRB')) {
-        prompt += `SSC/RRB SPECIFIC RULES:\n`;
-        prompt += `- Focus on advanced arithmetic, geometry, non-verbal reasoning, and static GK.\n`;
-        prompt += `- Keep questions crisp, mathematically or logically tricky, and exam-authentic.\n\n`;
+    let prompt = `Act as an expert exam paper setter for the ${examName} exam.\n`;
+    if (activeSubtypeFocus?.type) {
+      prompt += `Generate EXACTLY ${qCount} multiple-choice questions for "${subjectName}" focused STRICTLY on topic "${activeSubtypeFocus.topic || subjectName}" -> specific subtype "${activeSubtypeFocus.type}".\n`;
+    } else if (topicsList.length > 0) {
+      prompt += `Generate EXACTLY ${qCount} multiple-choice questions for section "${subjectName}". Cover ALL of these topics: ${topicsList.join(', ')}.\n`;
     } else {
-        prompt += `UNIVERSAL EXAM RULES:\n`;
-        prompt += `- Adapt the question style appropriately to the provided topic.\n`;
-        prompt += `- If the topic involves data, use DI charts (D/DQ). If it involves passages or puzzles, use passages (P/PQ).\n\n`;
+      prompt += `Generate EXACTLY ${qCount} multiple-choice questions for the section "${subjectName}".\n`;
+    }
+    prompt += `Ensure authentic ${examName} exam patterns, syllabus accuracy, and test-hall rigor.\n\n`;
+
+    prompt += `SOLVE-FIRST VERIFICATION & QUALITY RULES:\n`;
+    prompt += `1. SOLVE BEFORE WRITING OPTIONS: Completely solve every math, logic, or puzzle question in your mental scratchpad BEFORE constructing the ${optionsCount} options. Choose clean, hand-calculable numbers (integers, terminating fractions, exact Pythagorean triples, divisible percentages — avoid ugly calculator decimals unless Approximation is tested). Verify every puzzle/seating/syllogism has ONE unique solution and all ${optionsCount} options are mutually distinct.\n`;
+    prompt += `2. EXAM DIFFICULTY MIX (${qCount} Qs) & TIME BUDGET:\n`;
+    if (activeSubtypeFocus?.tags?.length > 0) {
+      const tagSet = new Set(activeSubtypeFocus.tags);
+      if (tagSet.has('EASY') && !tagSet.has('HARD')) {
+        prompt += `   - Subtype tagged [${activeSubtypeFocus.tags.join(', ')}]: ~60% sub-30s core accuracy drills + ~40% deceptive-trap variants (never slow, tedious arithmetic).\n`;
+      } else if (tagSet.has('HARD')) {
+        prompt += `   - Subtype tagged [${activeSubtypeFocus.tags.join(', ')}]: ~25% crisp warm-ups + ~50% authentic Tier 2 multi-step/subtle variants + ~25% rank-decider edge cases.\n`;
+      } else {
+        prompt += `   - Subtype tagged [${activeSubtypeFocus.tags.join(', ')}]: ~30% quick rule recall + ~45% Tier 2 application + ~25% high-craft conceptual edge traps.\n`;
+      }
+    } else {
+      prompt += `   - ~25% Easy-Medium (high-speed concept/formula traps, 25-40s target)\n`;
+      prompt += `   - ~50% Medium-Hard (2-step PYQ-grade reasoning/calculations, 45-75s target)\n`;
+      prompt += `   - ~25% Hard / Rank-Decider (multi-concept edge cases or nested logic)\n`;
+    }
+    prompt += `3. TRAP-BASED DISTRACTORS: Build incorrect options from real student errors (sign flips, wrong percentage base, inverse ratios, missing one constraint, partial truths) — avoid absurd or throwaway options.\n`;
+    prompt += `4. DIAGNOSTIC EXPLANATIONS (CONCISE): Start with "Solution:" (crisp step-by-step/shortcut), then end with "Why trap fails:" (1 brief sentence on the closest wrong option). Keep explanations compact so long sets never truncate.\n\n`;
+
+    if (topicsList.length > 0 || activeNudgeLabel) {
+      prompt += `TOPIC COVERAGE, SUBTYPE ADAPTATION & ANTI-CLICHE RULES:\n`;
+      if (activeSubtypeFocus?.type) {
+        prompt += `- STRICT SUBTYPE LOCK: ALL ${qCount} questions MUST specifically test "${activeSubtypeFocus.type}" (within "${activeSubtypeFocus.topic || subjectName}"). Do NOT wander into other unrelated subtypes of "${activeSubtypeFocus.topic || subjectName}" — instead vary widely across different sub-cases, wording angles, and traps of "${activeSubtypeFocus.type}".\n`;
+        if (activeSubtypeFocus.tags?.length > 0) {
+          const hints = [];
+          if (activeSubtypeFocus.tags.includes('TRAP')) {
+            hints.push('emphasize look-alike traps, sign/base reversals, or grammar-vs-meaning catches and finish Explanations with "Trap Avoided: ..."');
+          }
+          if (activeSubtypeFocus.tags.includes('CONCEPT')) {
+            hints.push('test underlying rule/theorem boundaries rather than blind rote substitution');
+          }
+          if (activeSubtypeFocus.tags.includes('HARD')) {
+            hints.push('include tricky multi-rule combinations or subtle exceptions');
+          }
+          if (activeSubtypeFocus.tags.includes('EASY')) {
+            hints.push('keep mental effort crisp and solvable within exam-hall speed');
+          }
+          prompt += `- COGNITIVE & TAG CALIBRATION [${activeSubtypeFocus.tags.join(' · ')}]: ${hints.join('; ')}.\n`;
+        }
+        if (activeSubtypeFocus.forms?.length > 0) {
+          prompt += `- ARCHETYPE PATTERNS TO ADAPT (write 100% original fresh questions matching these exact patterns — NEVER copy numbers/sentences verbatim):\n`;
+          activeSubtypeFocus.forms.forEach((f, idx) => {
+            prompt += `  ${idx + 1}. ${f}\n`;
+          });
+        }
+        if (activeSubtypeFocus.tip) {
+          prompt += `- WHAT EXAMINER TESTS / SUBTYPE FOCUS: ${activeSubtypeFocus.tip}\n`;
+        }
+      } else if (topicsList.length > 0) {
+        const approxEach = Math.max(1, Math.round(qCount / topicsList.length));
+        prompt += `- Distribute all ${qCount} questions evenly across ALL ${topicsList.length} selected topic(s) (~${approxEach} Qs per topic when multiple apply).\n`;
+        if (activeNudgeLabel) {
+          prompt += `- NUDGE TARGET FOCUS: Emphasize edge cases and classic trap patterns for "${activeNudgeLabel}" and finish Explanations with "Trap Avoided: ...".\n`;
+        }
+      }
+      prompt += `- ZERO CLONES: Never repeat the same algebraic template or number-swapped clone twice. Vary formats (direct solve, "which is NOT true", statement comparison/sufficiency, error spotting).\n\n`;
     }
 
+    const guidance = getExamSectionGuidance({ examId, secBucket, qCount, subtypeFocus: activeSubtypeFocus });
+    prompt += `${guidance.title}\n`;
+    for (const rule of guidance.rules) {
+      prompt += `- ${rule}\n`;
+    }
+    prompt += `\n`;
+
+    let ruleIdx = 1;
     prompt += `FORMAT RULES (FOLLOW STRICTLY):\n`;
-    prompt += `1. OPTIONS & ANSWER: Each question MUST have exactly ${optionsCount} non-empty options, and ONLY ONE option is correct. The Correct_Option column MUST be ONLY a single uppercase letter (A-${String.fromCharCode(64 + optionsCount)}), NEVER "Option A" or the answer text.\n`;
-    prompt += `2. RAW OUTPUT ONLY: Output ONLY raw Pipe-Separated Values (|) rows. Do NOT include conversational text before or after, and do NOT wrap in markdown code fences (\`\`\`).\n`;
-    prompt += `3. DELIMITER SAFETY: The pipe character (|) is the ONLY column delimiter, and "###" is the ONLY row delimiter.\n`;
+    prompt += `${ruleIdx++}. OPTIONS & ANSWER: Each question MUST have exactly ${optionsCount} non-empty options, and ONLY ONE option is correct. Correct_Option MUST be ONLY a single uppercase letter (A-${maxOptionLetter}), NEVER "Option A" or answer text.\n`;
+    prompt += `${ruleIdx++}. RAW OUTPUT ONLY: Output ONLY raw Pipe-Separated Values (|) rows. Do NOT include intro/outro text, and do NOT wrap in markdown code fences (\`\`\`).\n`;
+    prompt += `${ruleIdx++}. DELIMITER SAFETY: "|" is the ONLY column delimiter, and "###" is the ONLY row delimiter.\n`;
     prompt += `   - NEVER use "|" inside any question, passage, option, JSON, or explanation (use \\lvert x \\rvert instead of |x|, use \\(P(A \\mid B)\\) instead of P(A|B), and never use markdown pipe tables).\n`;
     prompt += `   - NEVER use "###" inside text or explanations (ONLY at the very end of every row).\n`;
     prompt += `   - Do NOT wrap cell contents in extra double quotes.\n`;
-    prompt += `4. MATH, EQUATIONS & INEQUALITIES: Wrap mathematical formulas, fractions, roots, and reasoning inequalities in inline LaTeX \\( ... \\) (e.g. \\(\\frac{a}{b}\\), \\(x^2 + y^2\\), \\(A > B \\ge C\\)). Do NOT use $$...$$ display math inside options or inline text, and do NOT leave bare < or > signs un-wrapped outside \\( ... \\). Write currency as Rs. or USD (not bare $).\n`;
-    prompt += `5. LINE BREAKS & READABILITY: For Syllogisms, Statements & Conclusions, Data Sufficiency, Blood Relations, Multi-statement questions, Para Jumbles, and Puzzles, ALWAYS separate statements/clues/conclusions with standard newlines (\\n) inside the cell so they render cleanly in the UI.\n`;
-    prompt += `6. ROW DELIMITER: Append "###" at the VERY END of EVERY row.\n`;
-    prompt += `7. PASSAGES & PUZZLES (P / PQ):\n`;
-    prompt += `   - First output the passage row: P|[Passage_ID]|[Full Passage Text]###\n`;
-    prompt += `   - Immediately after, output its questions: PQ|[Passage_ID]|[Question_Text]|[Options...]|[Correct_Option]|[Explanation]###\n`;
-    prompt += `   - For standalone questions: Q||[Question_Text]|[Options...]|[Correct_Option]|[Explanation]###\n`;
-    prompt += `   - Always use unique Passage_IDs (p1, p2, ...). Note: P rows do NOT count toward the ${qCount} questions.\n`;
-    
-    // Add DI rules for exams that might use them
-    if (!examId.includes('UPSC-PRE')) {
-        prompt += `8. DATA INTERPRETATION (DI) CHARTS (D / DQ):\n`;
-        prompt += `   - Output valid single-line JSON on a D row immediately before its questions:\n`;
-        prompt += `     D|[DI_Set_ID]|{"type":"bar|stacked_bar|line|pie|donut|radar|table|mixed","title":"Chart Title","xLabel":"X Axis","yLabel":"Y Axis","categories":["Cat1",...],"series":[{"name":"S1","values":[v1,...]}]}###\n`;
-        prompt += `   - Advanced DI: Use "table" with "?" or "-" in values for Missing DI; use {"type":"mixed","title":"Combined DI","charts":[{...},{...}]} for Mixed DI; use P/PQ for Caselet DI.\n`;
-        prompt += `   - Then for each question based on that chart: DQ|[DI_Set_ID]|[Question_Text]|[Options...]|[Correct_Option]|[Explanation]###\n`;
-        prompt += `   - Always use unique DI_Set_IDs (di1, di2, ...). Note: D rows do NOT count toward the ${qCount} questions.\n`;
+    prompt += `${ruleIdx++}. MATH, EQUATIONS & INEQUALITIES: Wrap formulas, fractions, roots, and reasoning inequalities in inline LaTeX \\( ... \\) (e.g. \\(\\frac{a}{b}\\), \\(x^2 + y^2\\), \\(A > B \\ge C\\)). Do NOT use $$...$$ display math or leave bare < or > un-wrapped outside \\( ... \\). Write currency as Rs. or USD (never bare $).\n`;
+    prompt += `${ruleIdx++}. LINE BREAKS & READABILITY: For Syllogisms, Statements & Conclusions, Data Sufficiency, Blood Relations, Multi-statement questions, Para Jumbles, and Puzzles, ALWAYS separate statements/clues/conclusions with newlines (\\n) inside the cell.\n`;
+    prompt += `${ruleIdx++}. ROW DELIMITER: Append "###" at the VERY END of EVERY row.\n`;
+    if (guidance.allowPassages) {
+      prompt += `${ruleIdx++}. PASSAGES & PUZZLES (P / PQ):\n`;
+      prompt += `   - First emit the passage row: P|[Passage_ID]|[Full Passage Text]###\n`;
+      prompt += `   - Immediately after, emit linked questions: PQ|[Passage_ID]|[Question_Text]|[Options...]|[Correct_Option]|[Explanation]###\n`;
+      prompt += `   - Standalone questions use: Q||[Question_Text]|[Options...]|[Correct_Option]|[Explanation]###\n`;
+      prompt += `   - Use unique Passage_IDs (p1, p2, ...). Note: P rows do NOT count toward the ${qCount} questions.\n`;
+    } else {
+      prompt += `${ruleIdx++}. STANDALONE QUESTIONS: Use Q||[Question_Text]|[Options...]|[Correct_Option]|[Explanation]### for every question row.\n`;
     }
-    prompt += `9. EXACT COUNT: Generate EXACTLY ${qCount} question rows (counting Q, PQ, and DQ rows only).\n`;
+    if (guidance.allowDiCharts) {
+      prompt += `${ruleIdx++}. DATA INTERPRETATION (DI) CHARTS (D / DQ):\n`;
+      prompt += `   - Emit valid single-line JSON on a D row right before its questions:\n`;
+      prompt += `     D|[DI_Set_ID]|{"type":"bar|stacked_bar|line|pie|donut|radar|table|mixed","title":"Chart Title","xLabel":"X Axis","yLabel":"Y Axis","categories":["Cat1",...],"series":[{"name":"S1","values":[v1,...]}]}###\n`;
+      prompt += `   - Advanced DI: Use "table" with "?" or "-" for Missing DI; use {"type":"mixed","title":"Combined DI","charts":[{...},{...}]} for Mixed DI; use P/PQ for Caselet DI.\n`;
+      prompt += `   - Linked questions use: DQ|[DI_Set_ID]|[Question_Text]|[Options...]|[Correct_Option]|[Explanation]###\n`;
+      prompt += `   - Use unique DI_Set_IDs (di1, di2, ...). Note: D rows do NOT count toward the ${qCount} questions.\n`;
+    }
+    prompt += `${ruleIdx}. EXACT COUNT: Generate EXACTLY ${qCount} question rows (counting Q${guidance.allowPassages ? ', PQ' : ''}${guidance.allowDiCharts ? ', DQ' : ''} rows only).\n`;
 
     prompt += `\nFORMAT HEADERS (Column order):\n`;
     let headers = ['Row_Type', 'Passage_ID', 'Text_Content'];
-    for(let i=1; i<=optionsCount; i++) headers.push(`Option_${String.fromCharCode(64+i)}`);
+    for (let i = 1; i <= optionsCount; i++) headers.push(`Option_${String.fromCharCode(64 + i)}`);
     headers.push('Correct_Option');
     headers.push('Explanation');
     prompt += headers.join('|') + '###\n\n';
 
     prompt += `EXAMPLE OUTPUT:\n`;
-    if (optionsCount === 4) {
-      prompt += `P|p1|Digital public infrastructure has transformed last-mile banking across rural regions...###\n`;
-      prompt += `PQ|p1|What is the primary driver mentioned in the passage?|Subsidies|Digital public infrastructure|Cash transfers|Tax cuts|B|The passage directly credits digital public infrastructure.###\n`;
-      prompt += `Q||Statements:\n1. All pens are books.\n2. Some books are pages.\n\nConclusions:\nI. Some pens are pages.\nII. Some books are pens.|Only I follows|Only II follows|Both I and II follow|Neither follows|B|All pens are books implies some books are pens.###\n`;
-      prompt += `Q||If \\(x \\neq 0\\) and \\(x + \\frac{1}{x} = 4\\), find \\(x^2 + \\frac{1}{x^2}\\).|12|14|16|18|B|Squaring gives \\(x^2 + 2 + \\frac{1}{x^2} = 16\\), so \\(16 - 2 = 14\\).###\n`;
-    } else {
-      prompt += `P|p1|Seven persons A, B, C, D, E, F, and G sit in a row facing North. B sits third to the left of E...###\n`;
-      prompt += `PQ|p1|Who sits at the extreme left end?|A|B|C|D|E|A|From the given clues, A sits at the extreme left.###\n`;
-      prompt += `Q||Statements:\n1. All A are B.\n2. Some B are C.\n\nConclusions:\nI. Some A are C.\nII. No A is C.|Only I follows|Only II follows|Either I or II follows|Neither I nor II follows|Both I and II follow|C|Either I or II follows from the complementary pair.###\n`;
+    if (guidance.allowPassages) {
+      if (optionsCount === 4) {
+        prompt += `P|p1|Digital public infrastructure has transformed last-mile banking across rural regions...###\n`;
+        prompt += `PQ|p1|What is the primary driver mentioned in the passage?|Subsidies|Digital public infrastructure|Cash transfers|Tax cuts|B|Solution: The passage directly credits digital public infrastructure. Why trap fails: Cash transfers are an outcome, not the driver.###\n`;
+      } else {
+        prompt += `P|p1|Seven persons A, B, C, D, E, F, and G sit in a row facing North. B sits third to the left of E...###\n`;
+        prompt += `PQ|p1|Who sits at the extreme left end?|A|B|C|D|E|A|Solution: Fixing E leaves only one valid left-end slot for A. Why trap fails: B must have two seats to the left of E.###\n`;
+      }
     }
-    if (!examId.includes('UPSC-PRE')) {
+    if (optionsCount === 4) {
+      if (examId.includes('UPSC-PRE')) {
+        prompt += `Q||Consider the following statements:\n1. The Money Bill can only be introduced in the Lok Sabha.\n2. The Rajya Sabha can amend or reject a Money Bill.\n3. The Speaker's certification on a Money Bill is final.\n\nHow many of the statements given above are correct?|Only one|Only two|All three|None|B|Solution: Statements 1 and 3 are correct under Article 110; Rajya Sabha can only recommend changes within 14 days (2 is false). Why trap fails: Confusing Financial Bill powers leads to choosing All three.###\n`;
+      } else {
+        prompt += `Q||Statements:\n1. All pens are books.\n2. Some books are pages.\n\nConclusions:\nI. Some pens are pages.\nII. Some books are pens.|Only I follows|Only II follows|Both I and II follow|Neither follows|B|Solution: All A are B directly implies Some B are A (Conclusion II). Why trap fails: No direct link is given between pens and pages (Conclusion I is only a possibility).###\n`;
+        prompt += `Q||If \\(x \\neq 0\\) and \\(x + \\frac{1}{x} = 4\\), find \\(x^2 + \\frac{1}{x^2}\\).|12|14|16|18|B|Solution: Squaring gives \\(x^2 + 2 + \\frac{1}{x^2} = 16\\), so \\(16 - 2 = 14\\). Why trap fails: Choosing 18 adds 2 instead of subtracting 2.###\n`;
+      }
+    } else {
+      prompt += `Q||Statements:\n1. All A are B.\n2. Some B are C.\n\nConclusions:\nI. Some A are C.\nII. No A is C.|Only I follows|Only II follows|Either I or II follows|Neither I nor II follows|Both I and II follow|C|Solution: A and C have no definite overlap, forming a complementary Some/No pair. Why trap fails: Picking Neither ignores the either-or complementary condition.###\n`;
+    }
+    if (guidance.allowDiCharts) {
       if (optionsCount === 4) {
         prompt += `D|di1|{"type":"bar","title":"Sales (in units)","xLabel":"Year","yLabel":"Units","categories":["2021","2022","2023"],"series":[{"name":"Model X","values":[120,150,180]},{"name":"Model Y","values":[90,110,140]}]}###\n`;
-        prompt += `DQ|di1|What is the percentage increase in Model X sales from 2021 to 2023?|25%|40%|50%|60%|C|\\(\\frac{180-120}{120} \\times 100 = 50\\%\\).###\n`;
+        prompt += `DQ|di1|What is the percentage increase in Model X sales from 2021 to 2023?|25%|40%|50%|60%|C|Solution: \\(\\frac{180-120}{120} \\times 100 = 50\\%\\). Why trap fails: Dividing by 180 instead of base year 120 yields 33.3%/~40%.###\n`;
       } else {
         prompt += `D|di1|{"type":"bar","title":"Production (in thousands)","xLabel":"Year","yLabel":"Units","categories":["2020","2021","2022"],"series":[{"name":"Company X","values":[120,135,150]},{"name":"Company Y","values":[100,115,130]}]}###\n`;
-        prompt += `DQ|di1|What is the ratio of Company X to Company Y production in 2022?|15:13|13:15|10:9|5:4|15:14|A|Ratio is \\(150:130 = 15:13\\).###\n`;
+        prompt += `DQ|di1|What is the ratio of Company X to Company Y production in 2022?|15:13|13:15|10:9|5:4|15:14|A|Solution: \\(150:130 = 15:13\\). Why trap fails: Option B reverses the order Y:X.###\n`;
       }
     }
 
@@ -504,53 +862,6 @@ export default function Dashboard() {
 
   const handleCopyPrompt = (subjectName, qCount) => {
     copyTextWithFallback(generatePrompt(subjectName, qCount), subjectName);
-  };
-
-  const handleAutoGenerate = async (subjectName, qCount, isQuizDuel = false) => {
-    if (!openRouterApiKey) {
-      alert("OpenRouter API Key is not set by the Admin. Please configure it in the Admin Dashboard.");
-      return;
-    }
-    
-    const promptText = isQuizDuel ? generateQuizDuelPrompt() : generatePrompt(subjectName, qCount);
-    setIsGeneratingAI(isQuizDuel ? 'quizduel' : subjectName);
-    setError('');
-    
-    try {
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${openRouterApiKey}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model: "stealth/ox-alpha",
-          messages: [{ role: "user", content: promptText }],
-          stream: false
-        })
-      });
-      
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        setError(`AI Error: Auto-generation failed (${errorData.error?.message || 'Status ' + response.status}). The model is currently unavailable or busy. Please use the "Copy AI Prompt" method instead.`);
-        setIsGeneratingAI(null);
-        return;
-      }
-
-      const data = await response.json();
-      let fullText = data.choices[0]?.message?.content || "";
-      const cleanedText = stripCodeFencesAndNoise(fullText) || fullText.trim();
-
-      if (isQuizDuel) {
-        setQuizDuelData(cleanedText);
-      } else {
-        setSectionData(prev => ({ ...prev, [subjectName]: cleanedText }));
-      }
-    } catch (e) {
-      console.error(e);
-      setError("Failed to reach OpenRouter API. The model is currently unavailable or you are offline. Please use the 'Copy AI Prompt' method instead.");
-    }
-    setIsGeneratingAI(null);
   };
 
   const parseRawCsv = (csvString, optionsCount) => {
@@ -849,14 +1160,9 @@ export default function Dashboard() {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             {isExpanded && (
-              <>
-                <button className="btn btn-primary" onClick={(e) => { e.stopPropagation(); handleCopyPrompt(title, count); }} style={{ padding: '8px 16px', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  {copiedSection === title ? <><CheckCircle2 size={16} /> Copied Prompt</> : <><Copy size={16} /> Copy AI Prompt</>}
-                </button>
-                <button className="btn btn-primary" onClick={(e) => { e.stopPropagation(); handleAutoGenerate(title, count); }} disabled={isGeneratingAI === title} style={{ padding: '8px 16px', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--tomato)', color: '#ffffff', border: 'none' }}>
-                  {isGeneratingAI === title ? <><RefreshCw size={16} style={{ animation: 'spin 1s linear infinite' }} /> Generating...</> : <><Play size={16} /> ✨ Auto-Generate</>}
-                </button>
-              </>
+              <button className="btn btn-primary" onClick={(e) => { e.stopPropagation(); handleCopyPrompt(title, count); }} style={{ padding: '8px 16px', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {copiedSection === title ? <><CheckCircle2 size={16} /> Copied Prompt</> : <><Copy size={16} /> Copy AI Prompt</>}
+              </button>
             )}
             {testMode === 'Full' && (
               <ChevronRight size={20} style={{ transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)', transition: 'transform 0.2s', color: 'var(--text-secondary)' }} />
@@ -866,6 +1172,26 @@ export default function Dashboard() {
         
         {isExpanded && (
           <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid var(--border)' }} className="animate-fade-in">
+            {testMode === 'Topic' && nudgeFocus?.type && (
+              <div style={{ padding: '10px 14px', borderRadius: '10px', background: 'var(--sage-soft)', border: '1px solid var(--sage-border)', marginBottom: '12px', fontSize: '0.84rem' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                  <strong style={{ color: 'var(--sage)' }}>Subtype Drill Adapted:</strong>
+                  <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                    {nudgeFocus.topic ? `${nudgeFocus.topic} → ` : ''}{nudgeFocus.type}
+                  </span>
+                  {Array.isArray(nudgeFocus.tags) && nudgeFocus.tags.map(tag => (
+                    <span key={tag} style={{ fontSize: '0.72rem', fontWeight: 700, padding: '2px 7px', borderRadius: '6px', background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-secondary)' }}>
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+                {nudgeFocus.tip && (
+                  <div style={{ marginTop: '4px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    <strong>Examiner tests:</strong> {nudgeFocus.tip}
+                  </div>
+                )}
+              </div>
+            )}
             <div style={{ background: 'var(--surface-raised)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border)', marginBottom: '16px' }}>
               <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '8px' }}>Generated AI Prompt:</div>
               <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.85rem', color: 'var(--text-primary)', lineHeight: '1.5', maxHeight: '120px', overflowY: 'auto', paddingRight: '8px' }}>
@@ -984,71 +1310,6 @@ export default function Dashboard() {
 
   return (
     <>
-      <AnimatePresence>
-        {isGeneratingAI && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.5 }}
-            style={{
-              position: 'fixed',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              background: 'rgba(5, 5, 10, 0.95)',
-              zIndex: 9999,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              overflow: 'hidden'
-            }}
-          >
-            <div style={{ position: 'relative', zIndex: 1, maxWidth: '800px', width: '90%', textAlign: 'center' }}>
-              <div style={{ marginBottom: '40px' }}>
-                <h2 className="geist-pixel" style={{ fontSize: '2.5rem', marginBottom: '16px', color: 'white', textShadow: '0 2px 10px rgba(0,0,0,0.5)' }}>Generating AI Content...</h2>
-                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
-                  <motion.div animate={{ y: [0, -10, 0] }} transition={{ duration: 1, repeat: Infinity, delay: 0 }} style={{ width: '12px', height: '12px', background: '#f472b6', borderRadius: '50%' }} />
-                  <motion.div animate={{ y: [0, -10, 0] }} transition={{ duration: 1, repeat: Infinity, delay: 0.2 }} style={{ width: '12px', height: '12px', background: '#a855f7', borderRadius: '50%' }} />
-                  <motion.div animate={{ y: [0, -10, 0] }} transition={{ duration: 1, repeat: Infinity, delay: 0.4 }} style={{ width: '12px', height: '12px', background: '#06b6d4', borderRadius: '50%' }} />
-                </div>
-              </div>
-              
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={loadingFactIndex}
-                  initial={{ opacity: 0, scale: 0.95, y: 10 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: -10 }}
-                  transition={{ duration: 0.6, ease: "easeOut" }}
-                  style={{
-                    background: 'var(--surface)',
-                    backdropFilter: 'blur(16px)',
-                    border: '1px solid var(--border)',
-                    boxShadow: '0 20px 50px rgba(24, 34, 27, 0.16)',
-                    padding: '44px',
-                    borderRadius: '24px',
-                    position: 'relative',
-                    overflow: 'hidden'
-                  }}
-                >
-                  <div style={{ position: 'relative', zIndex: 1 }}>
-                    <div style={{ fontSize: '0.95rem', color: 'var(--sage)', marginBottom: '16px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '3px' }}>
-                      SSC CGL FACT
-                    </div>
-                    <div style={{ fontSize: '1.6rem', color: 'var(--text-primary)', lineHeight: 1.6, fontWeight: '600' }}>
-                      {loadingFacts[loadingFactIndex]}
-                    </div>
-                  </div>
-                </motion.div>
-              </AnimatePresence>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       <div style={{ position: 'relative', minHeight: '100vh', overflow: 'hidden' }}>
         <motion.div 
           initial={{ opacity: 0, y: 20, scale: 0.98 }} 
@@ -1140,9 +1401,6 @@ export default function Dashboard() {
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button className="btn btn-primary" onClick={() => copyTextWithFallback(generateQuizDuelPrompt(), 'quizduel')} style={{ padding: '8px 16px', fontSize: '0.85rem' }}>
                         {copiedSection === 'quizduel' ? '✓ Copied!' : '📋 Copy Prompt'}
-                      </button>
-                      <button className="btn btn-primary" onClick={() => handleAutoGenerate(null, null, true)} disabled={isGeneratingAI === 'quizduel'} style={{ padding: '8px 16px', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--tomato)', color: '#ffffff', border: 'none' }}>
-                        {isGeneratingAI === 'quizduel' ? <><RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> Generating...</> : <><Play size={14} /> ✨ Auto-Generate</>}
                       </button>
                     </div>
                   </div>
@@ -1266,6 +1524,165 @@ export default function Dashboard() {
                 Start Quiz Duel <ArrowRight size={18} />
               </button>
             </div>
+
+            {dailyUpdates.length > 0 && (() => {
+              const activeUpdate = dailyUpdates.find(u => (u.exam_name || 'Daily Brief') === selectedExamTab) || dailyUpdates[0];
+              const caList = Array.isArray(activeUpdate?.current_affairs) ? activeUpdate.current_affairs : [];
+              const caTypes = Array.from(new Set(caList.map(c => c.type).filter(Boolean)));
+              const visibleCa = selectedCaType === 'all' ? caList : caList.filter(c => c.type === selectedCaType);
+
+              return (
+                <div className="glass-panel" style={{ padding: '24px', marginBottom: '32px', border: '1px solid var(--sage-border)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                        <span style={{ fontSize: '0.75rem', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.06em', padding: '3px 10px', borderRadius: '999px', background: 'var(--sage-soft)', color: 'var(--sage)', border: '1px solid var(--sage-border)' }}>
+                          Daily Brief {currentDate ? `· ${currentDate}` : ''}
+                        </span>
+                        {caList.length > 0 && (
+                          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: '600' }}>
+                            {caList.length} Current Affairs Briefs
+                          </span>
+                        )}
+                      </div>
+                      <h2 className="geist-pixel" style={{ fontSize: '1.2rem', color: 'var(--text-primary)', margin: 0 }}>
+                        {activeUpdate?.main_topic || activeUpdate?.exam_name}
+                      </h2>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      {availableDates.length > 1 && (
+                        <select
+                          className="input-field"
+                          value={currentDate}
+                          onChange={e => setCurrentDate(e.target.value)}
+                          style={{ width: 'auto', padding: '6px 12px', fontSize: '0.85rem' }}
+                        >
+                          {availableDates.map(d => (
+                            <option key={d} value={d}>{d}</option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        className="btn btn-glass"
+                        onClick={() => setShowDailyCaPanel(prev => !prev)}
+                        style={{ padding: '8px 14px', fontSize: '0.85rem' }}
+                      >
+                        {showDailyCaPanel ? 'Hide Digest' : `Read Digest (${caList.length || 1})`}
+                      </button>
+                    </div>
+                  </div>
+
+                  {showDailyCaPanel && (
+                    <div style={{ marginTop: '20px', paddingTop: '20px', borderTop: '1px solid var(--glass-border)' }}>
+                      {dailyUpdates.length > 1 && (
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                          {dailyUpdates.map((u, idx) => {
+                            const tabName = u.exam_name || `Brief ${idx + 1}`;
+                            const active = tabName === (activeUpdate?.exam_name || 'Daily Brief');
+                            return (
+                              <button
+                                key={tabName + idx}
+                                className={`btn ${active ? 'btn-primary' : 'btn-glass'}`}
+                                style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                                onClick={() => { setSelectedExamTab(tabName); setSelectedCaType('all'); }}
+                              >
+                                {tabName}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {caList.length > 0 ? (
+                        <>
+                          {caTypes.length > 1 && (
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                              <button
+                                className={`btn ${selectedCaType === 'all' ? 'btn-primary' : 'btn-glass'}`}
+                                style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                                onClick={() => setSelectedCaType('all')}
+                              >
+                                All ({caList.length})
+                              </button>
+                              {caTypes.map(t => (
+                                <button
+                                  key={t}
+                                  className={`btn ${selectedCaType === t ? 'btn-primary' : 'btn-glass'}`}
+                                  style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                                  onClick={() => setSelectedCaType(t)}
+                                >
+                                  {t}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '460px', overflowY: 'auto', paddingRight: '4px' }}>
+                            {visibleCa.map((item, idx) => (
+                              <div key={item.headline + idx} style={{ padding: '16px', borderRadius: '12px', background: 'var(--surface-raised)', border: '1px solid var(--border)' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                                  <div>
+                                    <span style={{ display: 'inline-block', fontSize: '0.72rem', fontWeight: 'bold', textTransform: 'uppercase', padding: '2px 8px', borderRadius: '6px', background: 'var(--tomato-muted)', color: 'var(--tomato)', marginBottom: '6px' }}>
+                                      {item.type}
+                                    </span>
+                                    <h3 style={{ fontSize: '1rem', fontWeight: 'bold', margin: 0, color: 'var(--text-primary)' }}>
+                                      {item.headline}
+                                    </h3>
+                                  </div>
+                                  {blueprints.length > 0 && (
+                                    <button
+                                      className="btn btn-glass"
+                                      style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                                      onClick={() => {
+                                        const bp = blueprints.find(b => b.exam_id === 'SSC-CGL-T2') || blueprints.find(b => b.options_count > 0) || blueprints[0];
+                                        if (bp) {
+                                          const gaSec = bp.sections?.find(s => /awareness|general studies/i.test(s.name)) || bp.sections?.[0];
+                                          setSelectedBp(bp);
+                                          setTestMode('Topic');
+                                          if (gaSec) setTargetSubject(gaSec.name);
+                                          setSelectedTopics([`${item.type}: ${item.headline}`]);
+                                          setStep(2);
+                                        }
+                                      }}
+                                    >
+                                      Practice MCQs →
+                                    </button>
+                                  )}
+                                </div>
+                                <p style={{ fontSize: '0.9rem', lineHeight: 1.6, color: 'var(--text-secondary)', margin: '0 0 10px 0' }}>
+                                  {item.paragraph}
+                                </p>
+                                {item.exam_hook && (
+                                  <div style={{ padding: '8px 12px', borderRadius: '8px', background: 'var(--sage-soft)', border: '1px solid var(--sage-border)', fontSize: '0.82rem', color: 'var(--text-primary)' }}>
+                                    <strong style={{ color: 'var(--sage)' }}>Exam Hook: </strong>{item.exam_hook}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      ) : (
+                        <div style={{ padding: '14px', borderRadius: '10px', background: 'var(--surface-raised)', border: '1px solid var(--border)', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                          {activeUpdate?.subtopics && <p style={{ margin: '0 0 10px 0' }}><strong>Subtopics:</strong> {String(activeUpdate.subtopics)}</p>}
+                          {Array.isArray(activeUpdate?.dedicated_sources) && activeUpdate.dedicated_sources.length > 0 && (
+                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                              {activeUpdate.dedicated_sources.map((src, i) => (
+                                src?.url && /^https?:\/\//i.test(src.url.trim()) ? (
+                                  <a key={i} href={src.url.trim()} target="_blank" rel="noreferrer" className="btn btn-glass" style={{ padding: '5px 10px', fontSize: '0.78rem', textDecoration: 'none' }}>
+                                    {src.source_name || `Source ${i + 1}`} ↗
+                                  </a>
+                                ) : null
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <TiltWrapper>
             <div className="glass-panel" style={{ padding: '24px', marginBottom: '32px' }}>
@@ -1540,14 +1957,18 @@ export default function Dashboard() {
                     </div>
                   </div>
                 )}
-                {testMode === 'Topic' && (
+                {testMode === 'Topic' && (() => {
+                  const topicSections = getTopicModeSections(selectedBp);
+                  const currentSec = topicSections.find(s => s.name === targetSubject);
+                  const availableTopics = Array.from(new Set([...(currentSec?.topics || []), ...selectedTopics]));
+                  return (
                   <div className="animate-fade-in" style={{ marginBottom: '24px' }}>
                     <label className="input-label" style={{ marginBottom: '12px', display: 'block' }}>Step 1: Select Section</label>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginBottom: '24px' }}>
-                      {selectedBp.sections.map((sec, i) => (
+                      {topicSections.map((sec, i) => (
                         <button 
                           key={i}
-                          onClick={() => { setTargetSubject(sec.name); setSelectedTopics([]); setCustomDuration(sec.duration || 15); }}
+                          onClick={() => { setTargetSubject(sec.name); setSelectedTopics([]); setNudgeFocus(null); setCustomDuration(sec.duration || 15); }}
                           style={{
                             padding: '12px 20px', borderRadius: '8px', cursor: 'pointer', transition: 'all 0.2s',
                             border: `1px solid ${targetSubject === sec.name ? 'var(--accent-color)' : 'var(--glass-border)'}`,
@@ -1561,10 +1982,7 @@ export default function Dashboard() {
                       ))}
                     </div>
 
-                    {targetSubject && (() => {
-                      const currentSec = selectedBp.sections.find(s => s.name === targetSubject);
-                      const availableTopics = Array.from(new Set([...(currentSec?.topics || []), ...selectedTopics]));
-                      return (
+                    {targetSubject && (
                         <div className="animate-fade-in">
                           <label className="input-label" style={{ marginBottom: '12px', display: 'block' }}>Step 2: Select Topics (Multi-select)</label>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '24px' }}>
@@ -1602,10 +2020,10 @@ export default function Dashboard() {
                             style={{ width: '150px' }}
                           />
                         </div>
-                      )
-                    })()}
+                    )}
                   </div>
-                )}
+                  );
+                })()}
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                   <button className="btn btn-primary" onClick={() => setStep(3)} disabled={!targetSubject && testMode !== 'Full'}>
                     Proceed to Generation <ArrowRight size={18} />
@@ -1621,7 +2039,7 @@ export default function Dashboard() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '24px' }}>
               <div>
                 <h2 className="geist-pixel" style={{ fontSize: '1.5rem', marginBottom: '8px' }}>Generate & Input Data</h2>
-                <p style={{ color: 'var(--text-secondary)' }}>Copy the prompt for each section and paste the AI's response below, or use an API Key to auto-generate.</p>
+                <p style={{ color: 'var(--text-secondary)' }}>Copy the tailored prompt for each section, run it in your preferred AI chat, and paste the response below.</p>
               </div>
               <button className="btn btn-glass" onClick={() => setStep(2)}>Back</button>
             </div>

@@ -6,15 +6,19 @@ import { sendPasswordResetOtpEmail } from '@/lib/server/mailer';
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const email = String(body.email || '').trim().toLowerCase();
+    const rawEmail = String(body.email || '').trim();
+    const email = rawEmail.toLowerCase();
 
     if (!email || !email.includes('@')) {
       return NextResponse.json({ error: 'Please enter a valid email address.' }, { status: 400 });
     }
 
     const user = await dbGet<{ id: number; name: string; email: string }>(
-      'SELECT id, name, email FROM users WHERE LOWER(email) = ?',
-      [email]
+      `SELECT id, name, email
+       FROM users
+       WHERE LOWER(TRIM(email)) = ?
+       ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, id ASC`,
+      [email, rawEmail]
     );
 
     if (!user) {

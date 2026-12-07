@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Question, RecallRating } from '../types';
-import { getTopics } from '../lib/engine';
+import { getTopics, getDailyPacks } from '../lib/engine';
 import { IconBolt, IconArrowDown, IconCheck, IconClose } from './Icons';
 import { NudgeLogoMark } from './NudgeLogo';
 
@@ -23,21 +23,38 @@ export default function QuestionCard({
 }: QuestionCardProps) {
   const [revealed, setRevealed] = useState(false);
   const [entering, setEntering] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
 
   const topics = getTopics();
   const topic = topics.find(t => t.id === question.topicId);
+  const dailyPack = !topic && question.topicId.startsWith('daily_')
+    ? getDailyPacks().find(
+        p =>
+          question.topicId === `daily_${p.examCategory}_${p.packDate}` ||
+          question.topicId.startsWith(`daily_${p.examCategory}_${p.packDate}_`)
+      )
+    : undefined;
+  const subjectLabel = question.subjectName || topic?.subjectName || dailyPack?.subjectName || dailyPack?.examName || 'General';
+  const topicLabel = question.topicName || topic?.topicName || dailyPack?.mainTopic || '';
   const progress = (questionNumber / totalQuestions) * 100;
 
   // Handle card entrance animation
   useEffect(() => {
     setRevealed(false);
+    setIsSubmitting(false);
     setEntering(true);
+    if (cardRef.current) {
+      cardRef.current.style.opacity = '';
+      cardRef.current.style.transform = '';
+    }
     const timer = setTimeout(() => setEntering(false), 50);
     return () => clearTimeout(timer);
   }, [question.id]);
 
   const handleRate = (rating: RecallRating) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     // Brief exit before transition
     if (cardRef.current) {
       cardRef.current.style.opacity = '0';
@@ -88,11 +105,11 @@ export default function QuestionCard({
           {/* Topic label */}
           <div className="px-5 pt-5 pb-0 flex items-center gap-2 flex-wrap">
             <span className="inline-block text-[11px] font-bold tracking-widest uppercase text-[var(--sage)] bg-[var(--sage-muted)] px-2.5 py-1 rounded-md">
-              {topic?.subjectName || 'General'}
+              {subjectLabel}
             </span>
-            {topic && (
+            {topicLabel && (
               <span className="text-xs text-[var(--text-tertiary)]">
-                {topic.topicName}
+                {topicLabel}
               </span>
             )}
           </div>
@@ -141,15 +158,19 @@ export default function QuestionCard({
               {/* Rating buttons — with strong tactile press */}
               <div className="grid grid-cols-3 gap-2">
                 <button
+                  type="button"
+                  disabled={isSubmitting}
                   onClick={() => handleRate('got_it')}
-                  className="flex flex-col items-center gap-1.5 py-3.5 rounded-xl bg-[var(--success-muted)] border-2 border-transparent text-[var(--success)] transition-smooth hover:border-[var(--success)] hover:shadow-sm active:scale-[0.92]"
+                  className="flex flex-col items-center gap-1.5 py-3.5 rounded-xl bg-[var(--success-muted)] border-2 border-transparent text-[var(--success)] transition-smooth hover:border-[var(--success)] hover:shadow-sm active:scale-[0.92] disabled:opacity-60"
                 >
                   <IconCheck size={20} strokeWidth={2.4} />
                   <span className="text-xs font-bold">Got it</span>
                 </button>
                 <button
+                  type="button"
+                  disabled={isSubmitting}
                   onClick={() => handleRate('unsure')}
-                  className="flex flex-col items-center gap-1.5 py-3.5 rounded-xl bg-[var(--warn-muted)] border-2 border-transparent text-[var(--warn)] transition-smooth hover:border-[var(--warn)] hover:shadow-sm active:scale-[0.92]"
+                  className="flex flex-col items-center gap-1.5 py-3.5 rounded-xl bg-[var(--warn-muted)] border-2 border-transparent text-[var(--warn)] transition-smooth hover:border-[var(--warn)] hover:shadow-sm active:scale-[0.92] disabled:opacity-60"
                 >
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <circle cx="12" cy="12" r="8.5" fill="currentColor" fillOpacity="0.14" />
@@ -159,8 +180,10 @@ export default function QuestionCard({
                   <span className="text-xs font-bold">Unsure</span>
                 </button>
                 <button
+                  type="button"
+                  disabled={isSubmitting}
                   onClick={() => handleRate('missed')}
-                  className="flex flex-col items-center gap-1.5 py-3.5 rounded-xl bg-[var(--danger-muted)] border-2 border-transparent text-[var(--danger)] transition-smooth hover:border-[var(--danger)] hover:shadow-sm active:scale-[0.92]"
+                  className="flex flex-col items-center gap-1.5 py-3.5 rounded-xl bg-[var(--danger-muted)] border-2 border-transparent text-[var(--danger)] transition-smooth hover:border-[var(--danger)] hover:shadow-sm active:scale-[0.92] disabled:opacity-60"
                 >
                   <IconClose size={20} strokeWidth={2.4} />
                   <span className="text-xs font-bold">Missed</span>

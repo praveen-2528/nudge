@@ -56,6 +56,7 @@ function pickTargetPort(urlStr) {
     pathname === '/' ||
     pathname === '/icon.svg' ||
     pathname.startsWith('/_next/') ||
+    pathname.startsWith('/nudge-assets/') ||
     pathname === '/api/nudge' ||
     pathname.startsWith('/api/nudge/')
   ) {

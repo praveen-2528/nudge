@@ -1,4 +1,18 @@
-require('dotenv').config();
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const crypto = require('crypto');
+const dotenv = require('dotenv');
+
+const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
+dotenv.config({ path: path.join(PROJECT_ROOT, '.env') });
+dotenv.config();
+
+const INITIAL_DATABASE_PATH = process.env.DATABASE_PATH;
+if (process.env.DATABASE_PATH && !path.isAbsolute(process.env.DATABASE_PATH)) {
+  process.env.DATABASE_PATH = path.resolve(PROJECT_ROOT, process.env.DATABASE_PATH);
+}
+
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -7,8 +21,91 @@ const bcrypt = require('bcryptjs');
 const db = require('./database');
 const webpush = require('web-push');
 const multer = require('multer');
-const path = require('path');
-const fs = require('fs');
+
+const SESSION_COOKIE_NAME = 'nudge_session';
+const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 30;
+
+function getSessionSecret() {
+  const configured = process.env.NUDGE_AUTH_SECRET || process.env.SESSION_SECRET;
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  return crypto
+    .createHash('sha256')
+    .update(INITIAL_DATABASE_PATH || 'nudge-local-dev-secret-change-in-prod')
+    .digest('hex');
+}
+
+function signSessionToken(userId, email) {
+  const payload = Buffer.from(
+    JSON.stringify({
+      uid: userId,
+      email,
+      exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SEC,
+    })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(payload)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!parsed.uid || !parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return { uid: parsed.uid, email: parsed.email };
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(req) {
+  const cookies = {};
+  const header = req.headers.cookie;
+  if (!header) return cookies;
+  for (const part of header.split(';')) {
+    const eqIndex = part.indexOf('=');
+    if (eqIndex <= 0) continue;
+    const key = part.slice(0, eqIndex).trim();
+    const rawValue = part.slice(eqIndex + 1).trim();
+    try {
+      cookies[key] = decodeURIComponent(rawValue);
+    } catch {
+      cookies[key] = rawValue;
+    }
+  }
+  return cookies;
+}
+
+function attachSessionCookie(res, user) {
+  const token = signSessionToken(user.id, user.email);
+  res.cookie(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.COOKIE_SECURE === 'true',
+    path: '/',
+    maxAge: SESSION_MAX_AGE_SEC * 1000,
+  });
+}
 
 const app = express();
 app.use(cors());
@@ -128,31 +225,42 @@ app.post('/api/profile/upload', upload.single('profile_pic'), (req, res) => {
 
 // Authentication Endpoints
 app.post('/api/signup', async (req, res) => {
-  const { name, email, password } = req.body;
+  const name = String(req.body?.name || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
   if (!name || !email || !password) {
     return res.status(400).json({ error: 'All fields are required' });
   }
 
-  try {
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(password, salt);
+  db.get('SELECT id FROM users WHERE LOWER(TRIM(email)) = ?', [email], async (dupErr, existing) => {
+    if (dupErr) {
+      return res.status(500).json({ error: 'Database error' });
+    }
+    if (existing) {
+      return res.status(400).json({ error: 'Email already exists' });
+    }
 
-    db.run(
-      'INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)',
-      [name, email, passwordHash],
-      function (err) {
-        if (err) {
-          if (err.message.includes('UNIQUE constraint failed')) {
-            return res.status(400).json({ error: 'Email already exists' });
+    try {
+      const salt = await bcrypt.genSalt(10);
+      const passwordHash = await bcrypt.hash(password, salt);
+
+      db.run(
+        'INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)',
+        [name, email, passwordHash],
+        function (err) {
+          if (err) {
+            if (err.message.includes('UNIQUE constraint failed')) {
+              return res.status(400).json({ error: 'Email already exists' });
+            }
+            return res.status(500).json({ error: 'Database error' });
           }
-          return res.status(500).json({ error: 'Database error' });
+          res.status(201).json({ message: 'User created successfully', userId: this.lastID });
         }
-        res.status(201).json({ message: 'User created successfully', userId: this.lastID });
-      }
-    );
-  } catch (err) {
-    res.status(500).json({ error: 'Server error during signup' });
-  }
+      );
+    } catch (err) {
+      res.status(500).json({ error: 'Server error during signup' });
+    }
+  });
 });
 
 app.post('/api/login', (req, res) => {
@@ -162,86 +270,87 @@ app.post('/api/login', (req, res) => {
     return res.status(400).json({ error: 'Email and password are required' });
   }
 
-  db.get('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [email], async (err, user) => {
-    if (err) {
-      return res.status(500).json({ error: 'Database error' });
-    }
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid email or password' });
-    }
-
-    const isMatch = await bcrypt.compare(password, user.password_hash);
-    if (!isMatch) {
-      // Fallback: Check if the password is actually a valid reset token
-      db.get('SELECT * FROM reset_tokens WHERE user_id = ? AND token = ? AND expires_at > ?', [user.id, password, new Date().toISOString()], (err, tokenRow) => {
-        if (err || !tokenRow) {
-          return res.status(401).json({ error: 'Invalid email or password' });
-        }
-        // The user entered a valid reset token!
-        res.json({
-          message: 'Login successful via reset token',
-          requiresPasswordReset: true,
-          token: password,
-          user: {
-            id: user.id,
-            name: user.name,
-            email: user.email,
-            profile_pic: user.profile_pic,
-            is_admin: user.is_admin === 1 || user.is_admin === true
-          }
-        });
-      });
-      return;
-    }
-
-    // Return simple token/user data (for MVP)
-    res.json({
-      message: 'Login successful',
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        profile_pic: user.profile_pic,
-        is_admin: user.is_admin === 1 || user.is_admin === true
+  db.all(
+    'SELECT * FROM users WHERE LOWER(TRIM(email)) = LOWER(?) ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, id ASC',
+    [email, email],
+    async (err, users) => {
+      if (err) {
+        return res.status(500).json({ error: 'Database error' });
       }
-    });
-  });
+      if (!users || users.length === 0) {
+        return res.status(401).json({ error: 'Invalid email or password' });
+      }
+
+      let matchedUser = null;
+      for (const candidate of users) {
+        if (await bcrypt.compare(password, candidate.password_hash)) {
+          matchedUser = candidate;
+          break;
+        }
+      }
+
+      if (!matchedUser) {
+        // Fallback: Check if the password is actually a valid reset token on any matching account
+        const placeholders = users.map(() => '?').join(', ');
+        db.get(
+          `SELECT user_id FROM reset_tokens WHERE user_id IN (${placeholders}) AND token = ? AND expires_at > ? LIMIT 1`,
+          [...users.map((u) => u.id), password, new Date().toISOString()],
+          (tokenErr, tokenRow) => {
+            if (tokenErr || !tokenRow) {
+              return res.status(401).json({ error: 'Invalid email or password' });
+            }
+            const tokenUser = users.find((u) => u.id === tokenRow.user_id) || users[0];
+            res.json({
+              message: 'Login successful via reset token',
+              requiresPasswordReset: true,
+              token: password,
+              user: {
+                id: tokenUser.id,
+                name: tokenUser.name,
+                email: tokenUser.email,
+                profile_pic: tokenUser.profile_pic,
+                is_admin: tokenUser.is_admin === 1 || tokenUser.is_admin === true
+              }
+            });
+          }
+        );
+        return;
+      }
+
+      attachSessionCookie(res, matchedUser);
+      res.json({
+        message: 'Login successful',
+        user: {
+          id: matchedUser.id,
+          name: matchedUser.name,
+          email: matchedUser.email,
+          profile_pic: matchedUser.profile_pic,
+          is_admin: matchedUser.is_admin === 1 || matchedUser.is_admin === true
+        }
+      });
+    }
+  );
 });
 
 // --- Admin Middleware ---
 const isAdmin = (req, res, next) => {
-  const userId = req.headers['x-user-id'] || req.query.userId;
-  if (!userId) return res.status(401).json({ error: 'Unauthorized' });
-  db.get('SELECT is_admin FROM users WHERE id = ?', [userId], (err, user) => {
-    if (err || !user || !user.is_admin) return res.status(403).json({ error: 'Forbidden' });
+  const cookies = parseCookies(req);
+  const verified = verifySessionToken(cookies[SESSION_COOKIE_NAME]);
+  if (!verified || !verified.uid) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  db.get('SELECT id, email, is_admin FROM users WHERE id = ?', [verified.uid], (err, user) => {
+    if (err) return res.status(500).json({ error: 'Authentication lookup failed' });
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+    if (Number(user.is_admin) !== 1 && user.is_admin !== true) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    req.authUser = user;
     next();
   });
 };
 
 // --- Admin Endpoints ---
-
-app.get('/api/settings/openrouter_key', (req, res) => {
-  db.get("SELECT value FROM global_settings WHERE key = 'openrouter_key'", (err, row) => {
-    if (err) return res.json({ key: '' }); // gracefully return empty if table doesn't exist yet
-    res.json({ key: row ? row.value : '' });
-  });
-});
-
-app.post('/api/admin/settings/openrouter_key', isAdmin, (req, res) => {
-  const { key } = req.body;
-  db.run("CREATE TABLE IF NOT EXISTS global_settings (key TEXT PRIMARY KEY, value TEXT)", (createErr) => {
-    if (createErr) return res.status(500).json({ error: createErr.message });
-    
-    db.run(
-      "REPLACE INTO global_settings (key, value) VALUES ('openrouter_key', ?)",
-      [key],
-      function(err) {
-        if (err) return res.status(500).json({ error: err.message });
-        res.json({ message: 'Settings updated' });
-      }
-    );
-  });
-});
 
 // Blueprints CRUD
 app.get('/api/admin/blueprints', isAdmin, (req, res) => {
@@ -287,10 +396,42 @@ app.delete('/api/admin/blueprints/:id', isAdmin, (req, res) => {
   });
 });
 
-// Database Backup
+// Database Backup (consistent WAL snapshot via VACUUM INTO)
 app.get('/api/admin/database-backup', isAdmin, (req, res) => {
-  const dbPath = path.join(__dirname, 'unmocked.db');
-  res.download(dbPath, `unmocked_backup_${new Date().toISOString().split('T')[0]}.db`);
+  const dbPath = process.env.DATABASE_PATH
+    ? path.resolve(process.env.DATABASE_PATH)
+    : path.join(__dirname, 'unmocked.db');
+  const backupFilename = `unmocked_backup_${new Date().toISOString().split('T')[0]}.db`;
+  const tmpBackupPath = path.join(
+    os.tmpdir(),
+    `unmocked-backup-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.db`
+  );
+  const cleanupTemp = () => {
+    fs.unlink(tmpBackupPath, () => {});
+  };
+  const sendBackup = (targetPath, shouldDeleteAfter) => {
+    res.download(targetPath, backupFilename, (downloadErr) => {
+      if (shouldDeleteAfter) {
+        cleanupTemp();
+        setTimeout(cleanupTemp, 1000).unref();
+      }
+      if (downloadErr && !res.headersSent) {
+        res.status(500).json({ error: 'Failed to send database backup' });
+      }
+    });
+  };
+
+  const escapedTmpPath = tmpBackupPath.replace(/'/g, "''");
+  db.run(`VACUUM INTO '${escapedTmpPath}'`, (vacErr) => {
+    if (!vacErr) {
+      return sendBackup(tmpBackupPath, true);
+    }
+    cleanupTemp();
+    console.warn('VACUUM INTO failed, falling back to wal_checkpoint:', vacErr.message);
+    db.run('PRAGMA wal_checkpoint(TRUNCATE)', () => {
+      sendBackup(dbPath, false);
+    });
+  });
 });
 
 // Users Management
@@ -1792,7 +1933,7 @@ io.on('connection', (socket) => {
           sendPushNotificationToGroup(groupId, {
             title: `New Message from ${newMsg.user_name}`,
             body: message.length > 50 ? message.substring(0, 50) + '...' : message,
-            url: `/dashboard?step=6&groupId=${groupId}`
+            url: `/home?step=6&groupId=${groupId}`
           }, userId);
         });
       }
@@ -1903,8 +2044,12 @@ if (fs.existsSync(frontendDist)) {
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`Backend server running on port ${PORT}`);
-  
-  // Start the email sync daemon
-  const emailSync = require('./emailSync');
-  emailSync.startDaemon();
+
+  if (process.env.DISABLE_UNMOCKED_EMAIL_SYNC !== 'true') {
+    // Start the legacy UnMocked email sync daemon unless handled by nudge-imap-worker
+    const emailSync = require('./emailSync');
+    emailSync.startDaemon();
+  } else {
+    console.log('Legacy UnMocked emailSync daemon disabled (managed by nudge-imap-worker)');
+  }
 });

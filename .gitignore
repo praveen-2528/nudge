@@ -19,7 +19,8 @@ unmocked-pro/**/.env.*
 npm-debug.log*
 
 # SQLite databases & user uploads
-data/
+/data/
+/unmocked-pro/backend/*.db*
 *.db
 *.db-wal
 *.db-shm

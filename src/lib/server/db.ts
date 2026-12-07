@@ -136,7 +136,7 @@ function initSchema(db: sqlite3.Database): Promise<sqlite3.Database> {
 
       db.run(`
         CREATE TABLE IF NOT EXISTS nudge_agenda_items (
-          id TEXT PRIMARY KEY,
+          id TEXT NOT NULL,
           user_id INTEGER NOT NULL,
           agenda_date TEXT NOT NULL,
           title TEXT NOT NULL,
@@ -145,6 +145,7 @@ function initSchema(db: sqlite3.Database): Promise<sqlite3.Database> {
           is_user_added BOOLEAN DEFAULT 1,
           source_topic_id TEXT,
           created_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, id),
           FOREIGN KEY (user_id) REFERENCES users (id)
         )
       `);
@@ -157,17 +158,18 @@ function initSchema(db: sqlite3.Database): Promise<sqlite3.Database> {
           status TEXT DEFAULT 'to_practice',
           is_striked BOOLEAN DEFAULT 0,
           updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          PRIMARY KEY (user_id, problem_id),
+          PRIMARY KEY (user_id, topic_id, problem_id),
           FOREIGN KEY (user_id) REFERENCES users (id)
         )
       `);
 
       db.run(`
         CREATE TABLE IF NOT EXISTS nudge_custom_topics (
-          id TEXT PRIMARY KEY,
+          id TEXT NOT NULL,
           user_id INTEGER NOT NULL,
           topic_json TEXT NOT NULL,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (user_id, id),
           FOREIGN KEY (user_id) REFERENCES users (id)
         )
       `);
@@ -185,6 +187,22 @@ function initSchema(db: sqlite3.Database): Promise<sqlite3.Database> {
         )
       `);
 
+      db.run(`
+        CREATE TABLE IF NOT EXISTS nudge_notes (
+          id TEXT NOT NULL,
+          user_id INTEGER NOT NULL,
+          kind TEXT NOT NULL DEFAULT 'note',
+          content TEXT NOT NULL,
+          topic_tag TEXT,
+          is_checked BOOLEAN DEFAULT 0,
+          is_pinned BOOLEAN DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, id),
+          FOREIGN KEY (user_id) REFERENCES users (id)
+        )
+      `);
+
       db.run(
         `
         CREATE TABLE IF NOT EXISTS nudge_daily_packs (
@@ -198,20 +216,278 @@ function initSchema(db: sqlite3.Database): Promise<sqlite3.Database> {
           warmup_questions_json TEXT NOT NULL DEFAULT '[]',
           focus_patterns_json TEXT NOT NULL DEFAULT '[]',
           agenda_tasks_json TEXT NOT NULL DEFAULT '[]',
+          current_affairs_json TEXT NOT NULL DEFAULT '[]',
           unmocked_blueprint_id TEXT,
           raw_email_subject TEXT,
           source_sender TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          UNIQUE(pack_date, exam_category)
+          UNIQUE(pack_date, exam_category, exam_name)
         )
       `,
         (err) => {
-          if (err) reject(err);
-          else resolve(db);
+          if (err) {
+            reject(err);
+            return;
+          }
+          migrateCompositeKeys(db)
+            .then(() => resolve(db))
+            .catch(reject);
         }
       );
     });
   });
+}
+
+function rawAll<T = Record<string, unknown>>(db: sqlite3.Database, sql: string): Promise<T[]> {
+  return new Promise((resolve, reject) => {
+    db.all(sql, [], (err, rows) => {
+      if (err) reject(err);
+      else resolve((rows || []) as T[]);
+    });
+  });
+}
+
+function rawRun(db: sqlite3.Database, sql: string, params: unknown[] = []): Promise<void> {
+  return new Promise((resolve, reject) => {
+    db.run(sql, params, (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
+}
+
+function extractLegacyDailyExamName(content: string): string {
+  try {
+    const parsed = JSON.parse(content) as Record<string, unknown>;
+    const candidate = parsed.exam_name || parsed.exam;
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim();
+    }
+  } catch {
+    // Plain-text fallback
+  }
+  const match = String(content || '').match(/^(?:Exam|Exam Name)\s*:\s*(.+)$/im);
+  return match?.[1]?.trim() || 'General Practice';
+}
+
+async function getUniqueIndexColumnSets(db: sqlite3.Database, tableName: string): Promise<string[][]> {
+  const indexes = await rawAll<{ name: string; unique: number }>(db, `PRAGMA index_list('${tableName}')`);
+  const sets: string[][] = [];
+  for (const idx of indexes) {
+    if (!idx.unique) continue;
+    const idxCols = await rawAll<{ name: string }>(
+      db,
+      `PRAGMA index_info("${String(idx.name).replace(/"/g, '""')}")`
+    );
+    sets.push(idxCols.map((c) => c.name));
+  }
+  return sets;
+}
+
+async function migrateCompositeKeys(db: sqlite3.Database): Promise<void> {
+  await rawRun(db, 'BEGIN IMMEDIATE');
+  try {
+    // 1. Migrate nudge_agenda_items to PRIMARY KEY (user_id, id)
+    const agendaCols = await rawAll<{ pk: number }>(db, "PRAGMA table_info('nudge_agenda_items')");
+    if (agendaCols.filter((c) => c.pk > 0).length < 2) {
+      await rawRun(db, 'DROP TABLE IF EXISTS nudge_agenda_items_v2');
+      await rawRun(
+        db,
+        `CREATE TABLE nudge_agenda_items_v2 (
+          id TEXT NOT NULL,
+          user_id INTEGER NOT NULL,
+          agenda_date TEXT NOT NULL,
+          title TEXT NOT NULL,
+          estimated_minutes INTEGER DEFAULT 25,
+          is_completed BOOLEAN DEFAULT 0,
+          is_user_added BOOLEAN DEFAULT 1,
+          source_topic_id TEXT,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, id),
+          FOREIGN KEY (user_id) REFERENCES users (id)
+        )`
+      );
+      await rawRun(
+        db,
+        `INSERT OR IGNORE INTO nudge_agenda_items_v2
+         (id, user_id, agenda_date, title, estimated_minutes, is_completed, is_user_added, source_topic_id, created_at)
+         SELECT id, user_id, agenda_date, title, estimated_minutes, is_completed, is_user_added, source_topic_id, created_at
+         FROM nudge_agenda_items`
+      );
+      await rawRun(db, 'DROP TABLE nudge_agenda_items');
+      await rawRun(db, 'ALTER TABLE nudge_agenda_items_v2 RENAME TO nudge_agenda_items');
+    }
+
+    // 2. Migrate nudge_custom_topics to PRIMARY KEY (user_id, id)
+    const customCols = await rawAll<{ pk: number }>(db, "PRAGMA table_info('nudge_custom_topics')");
+    if (customCols.filter((c) => c.pk > 0).length < 2) {
+      await rawRun(db, 'DROP TABLE IF EXISTS nudge_custom_topics_v2');
+      await rawRun(
+        db,
+        `CREATE TABLE nudge_custom_topics_v2 (
+          id TEXT NOT NULL,
+          user_id INTEGER NOT NULL,
+          topic_json TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (user_id, id),
+          FOREIGN KEY (user_id) REFERENCES users (id)
+        )`
+      );
+      await rawRun(
+        db,
+        `INSERT OR IGNORE INTO nudge_custom_topics_v2 (id, user_id, topic_json, created_at)
+         SELECT id, user_id, topic_json, created_at FROM nudge_custom_topics`
+      );
+      await rawRun(db, 'DROP TABLE nudge_custom_topics');
+      await rawRun(db, 'ALTER TABLE nudge_custom_topics_v2 RENAME TO nudge_custom_topics');
+    }
+
+    // 3. Migrate nudge_syllabus_progress to PRIMARY KEY (user_id, topic_id, problem_id)
+    const progCols = await rawAll<{ pk: number }>(db, "PRAGMA table_info('nudge_syllabus_progress')");
+    if (progCols.filter((c) => c.pk > 0).length < 3) {
+      await rawRun(db, 'DROP TABLE IF EXISTS nudge_syllabus_progress_v2');
+      await rawRun(
+        db,
+        `CREATE TABLE nudge_syllabus_progress_v2 (
+          user_id INTEGER NOT NULL,
+          problem_id TEXT NOT NULL,
+          topic_id TEXT NOT NULL,
+          status TEXT DEFAULT 'to_practice',
+          is_striked BOOLEAN DEFAULT 0,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (user_id, topic_id, problem_id),
+          FOREIGN KEY (user_id) REFERENCES users (id)
+        )`
+      );
+      await rawRun(
+        db,
+        `INSERT OR IGNORE INTO nudge_syllabus_progress_v2 (user_id, problem_id, topic_id, status, is_striked, updated_at)
+         SELECT user_id, problem_id, topic_id, status, is_striked, updated_at FROM nudge_syllabus_progress`
+      );
+      await rawRun(db, 'DROP TABLE nudge_syllabus_progress');
+      await rawRun(db, 'ALTER TABLE nudge_syllabus_progress_v2 RENAME TO nudge_syllabus_progress');
+    }
+
+    // 4. Upgrade legacy daily_updates (date UNIQUE without exam_name) to UNIQUE(date, exam_name)
+    const dailyCols = await rawAll<{ name: string }>(db, "PRAGMA table_info('daily_updates')");
+    const hasExamNameCol = dailyCols.some((c) => c.name === 'exam_name');
+    const dailyUniqueSets = await getUniqueIndexColumnSets(db, 'daily_updates');
+    const hasDateOnlyUnique = dailyUniqueSets.some((cols) => cols.length === 1 && cols[0] === 'date');
+    const hasCompositeDailyUnique = dailyUniqueSets.some(
+      (cols) => cols.length === 2 && cols.includes('date') && cols.includes('exam_name')
+    );
+
+    if (dailyCols.length > 0 && (!hasExamNameCol || hasDateOnlyUnique || !hasCompositeDailyUnique)) {
+      const legacyRows = await rawAll<{
+        id: number;
+        date: string;
+        exam_name?: string | null;
+        content: string;
+        created_at?: string | null;
+      }>(
+        db,
+        hasExamNameCol
+          ? 'SELECT id, date, exam_name, content, created_at FROM daily_updates ORDER BY id ASC'
+          : 'SELECT id, date, content, created_at FROM daily_updates ORDER BY id ASC'
+      );
+
+      await rawRun(db, 'DROP TABLE IF EXISTS daily_updates_v2');
+      await rawRun(
+        db,
+        `CREATE TABLE daily_updates_v2 (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          date TEXT NOT NULL,
+          exam_name TEXT NOT NULL,
+          content TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE(date, exam_name)
+        )`
+      );
+
+      for (const row of legacyRows) {
+        const examName =
+          typeof row.exam_name === 'string' && row.exam_name.trim()
+            ? row.exam_name.trim()
+            : extractLegacyDailyExamName(row.content);
+        await rawRun(
+          db,
+          `INSERT INTO daily_updates_v2 (id, date, exam_name, content, created_at)
+           VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+           ON CONFLICT(date, exam_name) DO UPDATE SET
+             content = excluded.content,
+             created_at = excluded.created_at`,
+          [row.id, row.date, examName, row.content, row.created_at ?? null]
+        );
+      }
+
+      await rawRun(db, 'DROP TABLE daily_updates');
+      await rawRun(db, 'ALTER TABLE daily_updates_v2 RENAME TO daily_updates');
+    }
+
+    // 5. Upgrade nudge_daily_packs to include current_affairs_json and UNIQUE(pack_date, exam_category, exam_name)
+    const packCols = await rawAll<{ name: string }>(db, "PRAGMA table_info('nudge_daily_packs')");
+    const hasCurrentAffairsCol = packCols.some((c) => c.name === 'current_affairs_json');
+    const packUniqueSets = await getUniqueIndexColumnSets(db, 'nudge_daily_packs');
+    const hasCompositePackUnique = packUniqueSets.some(
+      (cols) =>
+        cols.length === 3 &&
+        cols.includes('pack_date') &&
+        cols.includes('exam_category') &&
+        cols.includes('exam_name')
+    );
+
+    if (packCols.length > 0 && (!hasCurrentAffairsCol || !hasCompositePackUnique)) {
+      const caExpr = hasCurrentAffairsCol ? "COALESCE(current_affairs_json, '[]')" : "'[]'";
+      await rawRun(db, 'DROP TABLE IF EXISTS nudge_daily_packs_v2');
+      await rawRun(
+        db,
+        `CREATE TABLE nudge_daily_packs_v2 (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          pack_date TEXT NOT NULL,
+          exam_category TEXT NOT NULL,
+          exam_name TEXT NOT NULL,
+          main_topic TEXT,
+          subject_name TEXT,
+          estimated_minutes INTEGER DEFAULT 30,
+          warmup_questions_json TEXT NOT NULL DEFAULT '[]',
+          focus_patterns_json TEXT NOT NULL DEFAULT '[]',
+          agenda_tasks_json TEXT NOT NULL DEFAULT '[]',
+          current_affairs_json TEXT NOT NULL DEFAULT '[]',
+          unmocked_blueprint_id TEXT,
+          raw_email_subject TEXT,
+          source_sender TEXT,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE(pack_date, exam_category, exam_name)
+        )`
+      );
+      await rawRun(
+        db,
+        `INSERT OR IGNORE INTO nudge_daily_packs_v2 (
+          id, pack_date, exam_category, exam_name, main_topic, subject_name,
+          estimated_minutes, warmup_questions_json, focus_patterns_json,
+          agenda_tasks_json, current_affairs_json, unmocked_blueprint_id,
+          raw_email_subject, source_sender, created_at
+        )
+        SELECT
+          id, pack_date, exam_category, exam_name, main_topic, subject_name,
+          estimated_minutes, warmup_questions_json, focus_patterns_json,
+          agenda_tasks_json, ${caExpr}, unmocked_blueprint_id,
+          raw_email_subject, source_sender, created_at
+        FROM nudge_daily_packs`
+      );
+      await rawRun(db, 'DROP TABLE nudge_daily_packs');
+      await rawRun(db, 'ALTER TABLE nudge_daily_packs_v2 RENAME TO nudge_daily_packs');
+    }
+
+    await rawRun(db, 'COMMIT');
+  } catch (err) {
+    try {
+      await rawRun(db, 'ROLLBACK');
+    } catch {
+      // Ignore rollback errors if not in transaction
+    }
+    throw err;
+  }
 }
 
 export async function getDb(): Promise<sqlite3.Database> {

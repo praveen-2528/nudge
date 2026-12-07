@@ -8,14 +8,17 @@ import {
   filterTopicsByExamAndStage,
   getDailyStudyLog,
   getFocusTopics,
+  getTodayKey,
   toggleProblemStrike,
-  addDailyAgendaItem,
+  addStudyNote,
   DailyPackSummary,
   NudgeUser,
   getUnmockedTestUrl,
+  getColdStartSubjectCounts,
 } from '../lib/engine';
 import HomeTimerPanel from './HomeTimerPanel';
 import SyllabusTray from './SyllabusTray';
+import CurrentAffairsModal from './CurrentAffairsModal';
 import {
   IconBolt,
   IconBookOpen,
@@ -31,8 +34,11 @@ import {
 interface LaunchScreenProps {
   exam: ExamCategory;
   stage: string;
-  onStart: () => void;
-  onOpenStudyHub: (initialTopic?: string) => void;
+  onStart: (coldStartSubject?: string) => void;
+  onOpenNotes: (initialTopic?: string) => void;
+  notesCount?: number;
+  onNotesChanged?: () => void;
+  pinnedTimerTopic?: string;
   user?: NudgeUser | null;
   dailyPacks?: DailyPackSummary[];
   syncVersion?: number;
@@ -51,7 +57,10 @@ export default function LaunchScreen({
   exam,
   stage,
   onStart,
-  onOpenStudyHub,
+  onOpenNotes,
+  notesCount = 0,
+  onNotesChanged,
+  pinnedTimerTopic,
   user = null,
   dailyPacks = [],
   syncVersion = 0,
@@ -67,6 +76,8 @@ export default function LaunchScreen({
   const [isTimerRunningLocal, setIsTimerRunningLocal] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isSyncingMail, setIsSyncingMail] = useState<boolean>(false);
+  const [selectedColdStartSubject, setSelectedColdStartSubject] = useState<string>('all');
+  const [isCaModalOpen, setIsCaModalOpen] = useState<boolean>(false);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -87,6 +98,39 @@ export default function LaunchScreen({
       null,
     [dailyPacks, exam]
   );
+
+  const activeCaPack = useMemo(() => {
+    if (activeDailyPack?.currentAffairs && activeDailyPack.currentAffairs.length > 0) {
+      return activeDailyPack;
+    }
+    return (
+      dailyPacks.find(
+        p =>
+          (p.examCategory === exam || p.examCategory === 'all' || exam === 'all') &&
+          (p.currentAffairs?.length || 0) > 0
+      ) || null
+    );
+  }, [activeDailyPack, dailyPacks, exam]);
+
+  const coldStartSubjects = useMemo(
+    () => getColdStartSubjectCounts(dailyPacks, exam),
+    [dailyPacks, exam]
+  );
+
+  const totalColdStartQuestions = useMemo(
+    () => coldStartSubjects.reduce((acc, s) => acc + s.count, 0),
+    [coldStartSubjects]
+  );
+
+  useEffect(() => {
+    if (
+      selectedColdStartSubject !== 'all' &&
+      selectedColdStartSubject !== 'all_daily' &&
+      !coldStartSubjects.some(s => s.subject === selectedColdStartSubject)
+    ) {
+      setSelectedColdStartSubject('all');
+    }
+  }, [coldStartSubjects, selectedColdStartSubject]);
 
   const filteredTopics = useMemo(
     () => filterTopicsByExamAndStage(topics, exam, stage),
@@ -128,14 +172,22 @@ export default function LaunchScreen({
   const stageOptions = EXAM_STAGES[exam] || EXAM_STAGES.all;
   const selectedStage = stageOptions.find(s => s.id === stage) || stageOptions[0];
 
+  useEffect(() => {
+    if (pinnedTimerTopic) {
+      setIsTopicManuallyPinned(true);
+      setActiveTimerTopic(pinnedTimerTopic);
+    }
+  }, [pinnedTimerTopic]);
+
   const handleToggleStrike = (topicId: string, problemId: string) => {
     const updated = toggleProblemStrike(topicId, problemId);
     setTopics(updated);
   };
 
-  const handleAddToAgenda = (title: string, minutes: number) => {
-    addDailyAgendaItem(title, minutes);
-    showToast(`Added "${title.slice(0, 30)}${title.length > 30 ? '...' : ''}" to Today's Agenda`);
+  const handleAddToAgenda = (title: string, _minutes: number) => {
+    addStudyNote(title, 'checkbox', selectedExam?.label);
+    onNotesChanged?.();
+    showToast(`Added "${title.slice(0, 30)}${title.length > 30 ? '...' : ''}" to Notes`);
   };
 
   const handleSelectTimerTopic = (topicLabel: string) => {
@@ -179,7 +231,7 @@ export default function LaunchScreen({
     <div className="flex-1 flex flex-col justify-center px-4 sm:px-6 lg:px-8 py-4 sm:py-6 max-w-6xl mx-auto w-full">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-[var(--surface-raised)] border border-[var(--sage)] shadow-xl text-xs font-bold text-[var(--sage)] flex items-center gap-2 animate-[fadeUp_0.25s_ease-out]">
+        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-2xl bg-[var(--surface-raised)] border border-[var(--sage)] shadow-xl text-xs font-bold text-[var(--sage)] flex items-center gap-2 animate-[fadeUp_0.25s_ease-out]">
           <IconCheckCircle size={15} className="text-[var(--sage)]" />
           <span>{toastMessage}</span>
         </div>
@@ -195,7 +247,8 @@ export default function LaunchScreen({
           streakDays={stats.streakDays}
           activeTopicTag={activeTimerTopic}
           onActiveTopicChange={handleManualTimerTopicChange}
-          onOpenFullStudyHub={(topic) => onOpenStudyHub(topic)}
+          onOpenNotes={() => onOpenNotes(activeTimerTopic)}
+          notesCount={notesCount}
           onSessionSaved={onSessionSaved}
           onTimerRunningChange={(running) => {
             setIsTimerRunningLocal(running);
@@ -216,7 +269,9 @@ export default function LaunchScreen({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--sage)]">
-                      {activeDailyPack ? `Today's Brief · ${activeDailyPack.examName}` : 'Daily Brief'}
+                      {activeDailyPack
+                        ? `${activeDailyPack.packDate === getTodayKey() ? "Today's Brief" : `Latest Brief (${activeDailyPack.packDate})`} · ${activeDailyPack.examName}`
+                        : 'Daily Brief'}
                     </span>
                     {activeDailyPack && (
                       <span className="text-[10px] font-mono px-1.5 rounded bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)]">
@@ -230,15 +285,27 @@ export default function LaunchScreen({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={handleSyncDailyMail}
-                disabled={isSyncingMail}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--sage)] hover:border-[var(--sage)] transition-smooth cursor-pointer disabled:opacity-60 flex-shrink-0"
-              >
-                <IconRefresh size={12} className={isSyncingMail ? 'animate-spin' : ''} />
-                <span>{isSyncingMail ? 'Syncing' : 'Sync'}</span>
-              </button>
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                {activeCaPack && (
+                  <button
+                    type="button"
+                    onClick={() => setIsCaModalOpen(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--sage)] text-white text-[11px] font-bold hover:opacity-95 transition-smooth cursor-pointer shadow-sm"
+                  >
+                    <IconBookOpen size={12} />
+                    <span>CA ({activeCaPack.currentAffairs?.length || 0})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSyncDailyMail}
+                  disabled={isSyncingMail}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--sage)] hover:border-[var(--sage)] transition-smooth cursor-pointer disabled:opacity-60 flex-shrink-0"
+                >
+                  <IconRefresh size={12} className={isSyncingMail ? 'animate-spin' : ''} />
+                  <span>{isSyncingMail ? 'Syncing' : 'Sync'}</span>
+                </button>
+              </div>
             </div>
 
             {/* DAILY 5-QUESTION COLD START CARD ("Looks Easy, Tricky to Solve") */}
@@ -253,24 +320,73 @@ export default function LaunchScreen({
                   </h2>
                 </div>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[var(--accent-muted)] text-[var(--accent)]">
-                  5 Daily Traps · {selectedExam?.label}
+                  {totalColdStartQuestions > 5 ? `${totalColdStartQuestions} Daily Traps` : '5 Daily Traps'} · {selectedExam?.label}
                 </span>
               </div>
 
-              <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed mb-5">
-                Everyday brings <strong className="text-[var(--text-primary)]">5 exam-hall questions</strong> that look deceptively simple at first glance but test the classic calculation &amp; logic traps played in{' '}
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed mb-4">
+                Everyday brings <strong className="text-[var(--text-primary)]">5 exam-hall traps per subject</strong> that look deceptively simple at first glance but test classic{' '}
                 <strong className="text-[var(--text-primary)]">{selectedExam?.label}</strong>
-                {selectedStage && selectedStage.id !== 'all' ? ` (${selectedStage.label})` : ''}.
+                {selectedStage && selectedStage.id !== 'all' ? ` (${selectedStage.label})` : ''} pitfalls.
               </p>
 
-              {/* Single Clean Primary Cold Start CTA Button */}
+              {coldStartSubjects.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mb-4">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedColdStartSubject('all')}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-smooth cursor-pointer ${
+                      selectedColdStartSubject === 'all'
+                        ? 'bg-[var(--accent)] text-white border-[var(--accent)] shadow-sm'
+                        : 'bg-[var(--surface)] text-[var(--text-secondary)] border-[var(--border)] hover:border-[var(--accent)]'
+                    }`}
+                  >
+                    Mixed (5)
+                  </button>
+                  {totalColdStartQuestions > 5 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedColdStartSubject('all_daily')}
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-smooth cursor-pointer ${
+                        selectedColdStartSubject === 'all_daily'
+                          ? 'bg-[var(--accent)] text-white border-[var(--accent)] shadow-sm'
+                          : 'bg-[var(--surface)] text-[var(--text-secondary)] border-[var(--border)] hover:border-[var(--accent)]'
+                      }`}
+                    >
+                      All ({totalColdStartQuestions})
+                    </button>
+                  )}
+                  {coldStartSubjects.map(({ subject, count }) => (
+                    <button
+                      key={subject}
+                      type="button"
+                      onClick={() => setSelectedColdStartSubject(subject)}
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-smooth cursor-pointer ${
+                        selectedColdStartSubject === subject
+                          ? 'bg-[var(--accent)] text-white border-[var(--accent)] shadow-sm'
+                          : 'bg-[var(--surface)] text-[var(--text-secondary)] border-[var(--border)] hover:border-[var(--accent)]'
+                      }`}
+                    >
+                      {subject} ({count})
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Primary Cold Start CTA Button */}
               <button
                 type="button"
-                onClick={onStart}
+                onClick={() => onStart(selectedColdStartSubject)}
                 className="w-full py-4 px-4 rounded-xl bg-[var(--accent)] text-white font-bold text-sm tracking-tight hover:bg-[var(--accent-hover)] transition-smooth active:scale-[0.98] shadow-md flex items-center justify-center gap-2 cursor-pointer"
               >
                 <IconPlay size={15} />
-                <span>Start Today&apos;s 5 Questions</span>
+                <span>
+                  {selectedColdStartSubject === 'all_daily'
+                    ? `Start All ${totalColdStartQuestions} Daily Questions`
+                    : selectedColdStartSubject === 'all'
+                    ? "Start Today's 5 Mixed Questions"
+                    : `Start 5 ${selectedColdStartSubject} Questions`}
+                </span>
               </button>
             </div>
           </div>
@@ -329,6 +445,19 @@ export default function LaunchScreen({
         onToggleStrike={handleToggleStrike}
         onAddToAgenda={handleAddToAgenda}
         onSelectTimerTopic={handleSelectTimerTopic}
+      />
+
+      {/* CURRENT AFFAIRS PARAGRAPH DIGEST MODAL */}
+      <CurrentAffairsModal
+        isOpen={isCaModalOpen}
+        onClose={() => setIsCaModalOpen(false)}
+        pack={activeCaPack}
+        focusTopics={topics}
+        onToggleRead={handleToggleStrike}
+        onAddToAgenda={handleAddToAgenda}
+        onPinTimer={handleSelectTimerTopic}
+        exam={exam}
+        stage={stage}
       />
     </div>
   );

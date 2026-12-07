@@ -23,11 +23,49 @@ export default function AdminDashboard() {
 
   const currentUser = useAuthStore(state => state.user);
 
+  const adminFetch = async (url, options = {}) => {
+    const res = await fetch(url, {
+      credentials: 'same-origin',
+      ...options,
+    });
+    if (res.status === 401 || res.status === 403) {
+      useAuthStore.getState().logout();
+      window.location.href = '/';
+    }
+    return res;
+  };
+
   useEffect(() => {
-    if (!currentUser || !currentUser.is_admin) navigate('/');
-    else fetchBlueprints();
+    let cancelled = false;
+    const initAdmin = async () => {
+      if (currentUser?.is_admin) {
+        fetchBlueprints();
+        return;
+      }
+      try {
+        const res = await fetch('/api/nudge/auth/me', { credentials: 'same-origin' });
+        if (res.ok) {
+          const data = await res.json();
+          if (!cancelled && data?.user?.is_admin) {
+            useAuthStore.getState().setUser(data.user);
+            fetchBlueprints();
+            return;
+          }
+        }
+      } catch (err) {
+        console.error(err);
+      }
+      if (!cancelled) {
+        useAuthStore.getState().logout();
+        window.location.href = '/';
+      }
+    };
+    initAdmin();
+    return () => { cancelled = true; };
   }, []);
+
   useEffect(() => {
+    if (!currentUser || !currentUser.is_admin) return;
     const interval = setInterval(() => {
       if (activeTab === 'system') fetchSystemInfo();
       else if (activeTab === 'rooms') fetchRooms();
@@ -35,12 +73,12 @@ export default function AdminDashboard() {
       else if (activeTab === 'history-rooms') fetchHistoryRooms();
     }, 3000);
     return () => clearInterval(interval);
-  }, [activeTab]);
+  }, [activeTab, currentUser]);
 
 
   const fetchBlueprints = async () => {
     try {
-      const res = await fetch('/api/admin/blueprints', { headers: { 'x-user-id': currentUser.id } });
+      const res = await adminFetch('/api/admin/blueprints');
       if (res.ok) setBlueprints(await res.json());
     } catch (err) { console.error(err); }
   };
@@ -48,28 +86,28 @@ export default function AdminDashboard() {
   
   const fetchSystemInfo = async () => {
     try {
-      const res = await fetch('/api/admin/system', { headers: { 'x-user-id': currentUser.id } });
+      const res = await adminFetch('/api/admin/system');
       if (res.ok) setSystemInfo(await res.json());
     } catch (err) { console.error(err); }
   };
 
   const fetchRooms = async () => {
     try {
-      const res = await fetch('/api/admin/rooms', { headers: { 'x-user-id': currentUser.id } });
+      const res = await adminFetch('/api/admin/rooms');
       if (res.ok) setRooms(await res.json());
     } catch (err) { console.error(err); }
   };
 
   const fetchHistoryRooms = async () => {
     try {
-      const res = await fetch('/api/admin/history-rooms', { headers: { 'x-user-id': currentUser.id } });
+      const res = await adminFetch('/api/admin/history-rooms');
       if (res.ok) setHistoryRooms(await res.json());
     } catch (err) { console.error(err); }
   };
 
   const fetchTests = async () => {
     try {
-      const res = await fetch('/api/admin/tests', { headers: { 'x-user-id': currentUser.id } });
+      const res = await adminFetch('/api/admin/tests');
       if (res.ok) setTests(await res.json());
     } catch (err) { console.error(err); }
   };
@@ -77,39 +115,15 @@ export default function AdminDashboard() {
   const handleDeleteTest = async (id) => {
     if (!window.confirm('Are you sure you want to delete this test result?')) return;
     try {
-      const res = await fetch(`/api/admin/tests/${id}`, { method: 'DELETE', headers: { 'x-user-id': currentUser.id } });
+      const res = await adminFetch(`/api/admin/tests/${id}`, { method: 'DELETE' });
       if (res.ok) fetchTests();
     } catch (err) { console.error(err); }
   };
 
   const fetchUsers = async () => {
     try {
-      const res = await fetch('/api/admin/users', { headers: { 'x-user-id': currentUser.id } });
+      const res = await adminFetch('/api/admin/users');
       if (res.ok) setUsers(await res.json());
-    } catch (err) { console.error(err); }
-  };
-
-  const [openRouterKey, setOpenRouterKey] = useState('');
-  
-  const fetchOpenRouterKey = async () => {
-    try {
-      const res = await fetch('/api/settings/openrouter_key');
-      if (res.ok) {
-        const data = await res.json();
-        setOpenRouterKey(data.key);
-      }
-    } catch (err) { console.error(err); }
-  };
-
-  const handleSaveOpenRouterKey = async () => {
-    try {
-      const res = await fetch('/api/admin/settings/openrouter_key', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id },
-        body: JSON.stringify({ key: openRouterKey })
-      });
-      if (res.ok) alert('API Key saved successfully!');
-      else alert('Failed to save API Key');
     } catch (err) { console.error(err); }
   };
 
@@ -121,7 +135,6 @@ export default function AdminDashboard() {
     else if (tab === 'rooms') fetchRooms();
     else if (tab === 'tests') fetchTests();
     else if (tab === 'history-rooms') fetchHistoryRooms();
-    else if (tab === 'api-settings') fetchOpenRouterKey();
   };
 
   // Blueprint Form Logic
@@ -130,9 +143,9 @@ export default function AdminDashboard() {
     const method = bpForm.id ? 'PUT' : 'POST';
     const url = bpForm.id ? `/api/admin/blueprints/${bpForm.id}` : '/api/admin/blueprints';
     try {
-      const res = await fetch(url, {
+      const res = await adminFetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bpForm)
       });
       if (res.ok) {
@@ -152,9 +165,8 @@ export default function AdminDashboard() {
   const handleDeleteBlueprint = async (id) => {
     if (!window.confirm('Are you sure you want to delete this blueprint?')) return;
     try {
-      const res = await fetch(`/api/admin/blueprints/${id}`, {
-        method: 'DELETE',
-        headers: { 'x-user-id': currentUser.id }
+      const res = await adminFetch(`/api/admin/blueprints/${id}`, {
+        method: 'DELETE'
       });
       if (res.ok) fetchBlueprints();
     } catch (err) { console.error(err); }
@@ -183,9 +195,9 @@ export default function AdminDashboard() {
   // User Reset Logic
   const handleResetToken = async (target_user_id) => {
     try {
-      const res = await fetch('/api/admin/reset-token', {
+      const res = await adminFetch('/api/admin/reset-token', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-user-id': currentUser.id },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target_user_id })
       });
       const data = await res.json();
@@ -194,7 +206,7 @@ export default function AdminDashboard() {
     } catch (err) { console.error(err); }
   };
 
-  if (!currentUser.is_admin) return null;
+  if (!currentUser || !currentUser.is_admin) return null;
 
   return (
     <main style={{ minHeight: '100vh', padding: '40px 20px' }}>
@@ -208,13 +220,14 @@ export default function AdminDashboard() {
           </div>
           <div style={{ display: 'flex', gap: '12px' }}>
             <button className="btn btn-primary" onClick={() => {
-              window.open('/api/admin/database-backup?userId=' + currentUser.id, '_blank');
+              window.open('/api/admin/database-backup', '_blank');
             }}>
               Download DB Backup
             </button>
-            <button className="btn btn-glass" onClick={() => {
+            <button className="btn btn-glass" onClick={async () => {
+              await fetch('/api/nudge/auth/logout', { method: 'POST' }).catch(() => {});
               useAuthStore.getState().logout();
-              navigate('/');
+              window.location.href = '/';
             }}>Log Out</button>
           </div>
         </header>
@@ -240,9 +253,6 @@ export default function AdminDashboard() {
           </button>
           <button className={`btn ${activeTab === 'system' ? 'btn-primary' : 'btn-glass'}`} onClick={() => handleTabChange('system')}>
             <Settings size={18} /> System Info
-          </button>
-          <button className={`btn ${activeTab === 'api-settings' ? 'btn-primary' : 'btn-glass'}`} onClick={() => handleTabChange('api-settings')}>
-            <Key size={18} /> API Settings
           </button>
         </div>
 
@@ -501,28 +511,6 @@ export default function AdminDashboard() {
                 <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--accent-color)' }}>{systemInfo.loadAvg.map(l => l.toFixed(2)).join(', ')}</div>
               </div>
             </div>
-          </div>
-        )}
-
-        {/* API Settings Content */}
-        {!viewingRoomId && activeTab === 'api-settings' && (
-          <div className="animate-fade-in glass-panel" style={{ padding: '24px' }}>
-            <h2 className="geist-pixel" style={{ fontSize: '1.5rem', marginBottom: '24px' }}>Global API Settings</h2>
-            <div style={{ marginBottom: '24px' }}>
-              <label className="input-label">OpenRouter API Key</label>
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '8px' }}>This key will be used by all users on the platform to auto-generate mock tests.</p>
-              <input 
-                type="password" 
-                className="input-field" 
-                style={{ maxWidth: '400px' }}
-                value={openRouterKey} 
-                onChange={e => setOpenRouterKey(e.target.value)} 
-                placeholder="sk-or-v1-..."
-              />
-            </div>
-            <button className="btn btn-primary" onClick={handleSaveOpenRouterKey}>
-              Save Settings
-            </button>
           </div>
         )}
       </div>

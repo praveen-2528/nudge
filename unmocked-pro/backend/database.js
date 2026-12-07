@@ -53,6 +53,25 @@ const db = new sqlite3.Database(dbPath, (err) => {
       )
     `, (err) => {
       if (!err) {
+        const cglT2MathTopics = [
+          'Number system', 'Simplification', 'Percentage', 'Ratio and proportion', 'Average',
+          'Profit, loss and discount', 'Simple and compound interest', 'Mixture and alligation',
+          'Partnership', 'Time and work, pipes and cisterns', 'Time, speed and distance', 'Ages',
+          'Algebraic identities and factorisation', 'Linear equations in one and two variables',
+          'Quadratic equations', 'Surds and indices in equations', 'Inequalities and maxima or minima',
+          'Remainder and factor theorem', 'x + 1/x and cube identities', 'Ratio-based and a + b + c = 0 type',
+          'Lines and angles', 'Triangles: angles, centres, similarity', 'Quadrilaterals and polygons',
+          'Circles', 'Coordinate geometry (basic)', '2D figures', '3D solids',
+          'Ratios, identities and values', 'Heights and distances', 'Mean, median, mode and spread',
+          'Data interpretation', 'Probability'
+        ];
+        const cglT2Sections = [
+          { name: 'Mathematical Abilities', questions: 30, duration: 30, topics: cglT2MathTopics },
+          { name: 'Reasoning and General Intelligence', questions: 30, duration: 30, topics: ['Semantic Analogy', 'Symbolic operations', 'Symbolic/Number Analogy', 'Trends', 'Figural Analogy', 'Space Orientation', 'Semantic Classification', 'Venn Diagrams'] },
+          { name: 'English Language and Comprehension', questions: 45, duration: 30, topics: ['Vocabulary', 'Grammar', 'Sentence Structure', 'Synonyms', 'Antonyms', 'Spot the Error', 'Fill in the Blanks', 'Synonyms/Homonyms'] },
+          { name: 'General Awareness', questions: 25, duration: 30, topics: ['History', 'Culture', 'Geography', 'Economic Scene', 'General policy', 'Scientific research'] }
+        ];
+
         // Seed default exams if empty
         db.get('SELECT COUNT(*) as count FROM blueprints', (err, row) => {
           if (row && row.count === 0) {
@@ -109,50 +128,7 @@ const db = new sqlite3.Database(dbPath, (err) => {
                 { name: 'Essay Writing', questions: 1, duration: 15, marks_correct: 15.0, topics: ['Current Social Issues', 'Economy and Banking', 'Technology'] },
                 { name: 'Letter Writing', questions: 1, duration: 15, marks_correct: 10.0, topics: ['Formal Letter to Editor', 'Bank Manager Letter', 'Complaint Letter'] }
               ]},
-              { id: 'SSC-CGL-T2', name: 'SSC CGL Tier 2', duration: 120, options: 4, sectional: 1, marks_correct: 3.0, marks_incorrect: 1.0, sections: [
-                {
-                  name: 'Mathematical Abilities',
-                  questions: 30,
-                  duration: 30,
-                  topics: [
-                    'Number system',
-                    'Simplification',
-                    'Percentage',
-                    'Ratio and proportion',
-                    'Average',
-                    'Profit, loss and discount',
-                    'Simple and compound interest',
-                    'Mixture and alligation',
-                    'Partnership',
-                    'Time and work, pipes and cisterns',
-                    'Time, speed and distance',
-                    'Ages',
-                    'Algebraic identities and factorisation',
-                    'Linear equations in one and two variables',
-                    'Quadratic equations',
-                    'Surds and indices in equations',
-                    'Inequalities and maxima or minima',
-                    'Remainder and factor theorem',
-                    'x + 1/x and cube identities',
-                    'Ratio-based and a + b + c = 0 type',
-                    'Lines and angles',
-                    'Triangles: angles, centres, similarity',
-                    'Quadrilaterals and polygons',
-                    'Circles',
-                    'Coordinate geometry (basic)',
-                    '2D figures',
-                    '3D solids',
-                    'Ratios, identities and values',
-                    'Heights and distances',
-                    'Mean, median, mode and spread',
-                    'Data interpretation',
-                    'Probability'
-                  ]
-                },
-                { name: 'Reasoning and General Intelligence', questions: 30, duration: 30, topics: ['Semantic Analogy', 'Symbolic operations', 'Symbolic/Number Analogy', 'Trends', 'Figural Analogy', 'Space Orientation', 'Semantic Classification', 'Venn Diagrams'] },
-                { name: 'English Language and Comprehension', questions: 45, duration: 30, topics: ['Vocabulary', 'Grammar', 'Sentence Structure', 'Synonyms', 'Antonyms', 'Spot the Error', 'Fill in the Blanks', 'Synonyms/Homonyms'] },
-                { name: 'General Awareness', questions: 25, duration: 30, topics: ['History', 'Culture', 'Geography', 'Economic Scene', 'General policy', 'Scientific research'] }
-              ]}
+              { id: 'SSC-CGL-T2', name: 'SSC CGL Tier 2', duration: 120, options: 4, sectional: 1, marks_correct: 3.0, marks_incorrect: 1.0, sections: cglT2Sections }
             ];
 
             const stmt = db.prepare('INSERT INTO blueprints (exam_id, exam_name, total_duration, options_count, has_sectional_timing, marks_correct, marks_incorrect, sections) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
@@ -160,7 +136,44 @@ const db = new sqlite3.Database(dbPath, (err) => {
               stmt.run(ex.id, ex.name, ex.duration, ex.options, ex.sectional, ex.marks_correct, ex.marks_incorrect, JSON.stringify(ex.sections));
             });
             stmt.finalize();
-            console.log('Seeded 7 standard exam blueprints with dynamic marking.');
+            console.log(`Seeded ${seedExams.length} standard exam blueprints with dynamic marking.`);
+          } else {
+            // Ensure SSC-CGL-T2 exists and upgrade legacy 7-topic Mathematical Abilities seed if uncustomized
+            db.get('SELECT id, sections FROM blueprints WHERE exam_id = ?', ['SSC-CGL-T2'], (t2Err, t2Row) => {
+              if (t2Err) return;
+              if (!t2Row) {
+                db.run(
+                  'INSERT INTO blueprints (exam_id, exam_name, total_duration, options_count, has_sectional_timing, marks_correct, marks_incorrect, sections) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                  ['SSC-CGL-T2', 'SSC CGL Tier 2', 120, 4, 1, 3.0, 1.0, JSON.stringify(cglT2Sections)]
+                );
+                return;
+              }
+              try {
+                const parsedSections = JSON.parse(t2Row.sections || '[]');
+                if (Array.isArray(parsedSections)) {
+                  let changed = false;
+                  const nextSections = parsedSections.map((sec) => {
+                    if (
+                      sec &&
+                      sec.name === 'Mathematical Abilities' &&
+                      Array.isArray(sec.topics) &&
+                      sec.topics.length === 7 &&
+                      sec.topics.includes('Fundamental Arithmetical Operations') &&
+                      sec.topics.includes('Number Systems')
+                    ) {
+                      changed = true;
+                      return { ...sec, topics: cglT2MathTopics };
+                    }
+                    return sec;
+                  });
+                  if (changed) {
+                    db.run('UPDATE blueprints SET sections = ? WHERE id = ?', [JSON.stringify(nextSections), t2Row.id]);
+                  }
+                }
+              } catch {
+                // Leave custom/unparseable blueprint sections untouched
+              }
+            });
           }
         });
       }

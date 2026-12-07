@@ -339,7 +339,7 @@ export default function AuthModal({
               }}
             >
               <IconSparkles size={15} />
-              <span>{isLoading ? 'Signing in...' : 'Sign In & Sync Workspace'}</span>
+              <span>{isLoading ? 'Signing in...' : 'Sign In & Sync'}</span>
             </button>
           </form>
         )}

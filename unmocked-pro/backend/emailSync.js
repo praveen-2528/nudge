@@ -92,6 +92,10 @@ async function fetchUnreadEmails() {
 }
 
 async function startDaemon() {
+    if (process.env.DISABLE_UNMOCKED_EMAIL_SYNC === 'true') {
+        console.log('[EmailSync] Disabled via DISABLE_UNMOCKED_EMAIL_SYNC.');
+        return;
+    }
     if (!IMAP_USER || !IMAP_PASS || IMAP_USER.includes('your-') || IMAP_PASS.includes('your-')) {
         console.log('[EmailSync] Missing IMAP_USER/IMAP_PASS environment variables. Skipping daemon.');
         return;

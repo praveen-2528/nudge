@@ -27,8 +27,14 @@ export default function Signup() {
         throw new Error(data.error || 'Signup failed');
       }
 
-      // Success, redirect to login
-      navigate('/');
+      // Sync Nudge HTTP-only session cookie on unified gateway, then redirect
+      await fetch('/api/nudge/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: formData.email, password: formData.password }),
+      }).catch(() => {});
+
+      navigate('/login');
     } catch (err) {
       setError(err.message);
     } finally {

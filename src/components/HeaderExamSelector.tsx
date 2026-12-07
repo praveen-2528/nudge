@@ -106,7 +106,7 @@ export default function HeaderExamSelector({
                     }}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition-smooth cursor-pointer ${
                       active
-                        ? 'bg-[var(--sage)] text-white border-[var(--sage)] shadow-2xs'
+                        ? 'bg-[var(--sage)] text-white border-[var(--sage)] shadow-sm'
                         : 'bg-[var(--surface-raised)] border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--sage)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -135,7 +135,7 @@ export default function HeaderExamSelector({
                     }}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-smooth cursor-pointer ${
                       active
-                        ? 'bg-[var(--accent)] text-white shadow-2xs'
+                        ? 'bg-[var(--accent)] text-white shadow-sm'
                         : 'bg-[var(--surface-raised)] border border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]'
                     }`}
                   >

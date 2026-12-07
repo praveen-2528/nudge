@@ -1,6 +1,8 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
-const dbPath = path.resolve(__dirname, 'unmocked.db');
+const dbPath = process.env.DATABASE_PATH
+  ? path.resolve(process.env.DATABASE_PATH)
+  : path.resolve(__dirname, 'unmocked.db');
 const db = new sqlite3.Database(dbPath);
 
 const seedExams = [
@@ -17,7 +19,18 @@ const seedExams = [
     { name: 'General Awareness', questions: 25, duration: 15, topics: ['Current Affairs', 'History', 'Geography', 'Indian Polity', 'Economics', 'General Science', 'Static GK', 'Books & Authors'] }
   ]},
   { id: 'SSC-CGL-T2', name: 'SSC CGL Tier 2', duration: 120, options: 4, sectional: 1, marks_correct: 3.0, marks_incorrect: 1.0, sections: [
-    { name: 'Mathematical Abilities', questions: 30, duration: 30, topics: ['Number Systems', 'Fundamental Arithmetical Operations', 'Algebra', 'Geometry', 'Mensuration', 'Trigonometry', 'Statistics and Probability'] },
+    { name: 'Mathematical Abilities', questions: 30, duration: 30, topics: [
+      'Number system', 'Simplification', 'Percentage', 'Ratio and proportion', 'Average',
+      'Profit, loss and discount', 'Simple and compound interest', 'Mixture and alligation',
+      'Partnership', 'Time and work, pipes and cisterns', 'Time, speed and distance', 'Ages',
+      'Algebraic identities and factorisation', 'Linear equations in one and two variables',
+      'Quadratic equations', 'Surds and indices in equations', 'Inequalities and maxima or minima',
+      'Remainder and factor theorem', 'x + 1/x and cube identities', 'Ratio-based and a + b + c = 0 type',
+      'Lines and angles', 'Triangles: angles, centres, similarity', 'Quadrilaterals and polygons',
+      'Circles', 'Coordinate geometry (basic)', '2D figures', '3D solids',
+      'Ratios, identities and values', 'Heights and distances', 'Mean, median, mode and spread',
+      'Data interpretation', 'Probability'
+    ] },
     { name: 'Reasoning and General Intelligence', questions: 30, duration: 30, topics: ['Semantic Analogy', 'Symbolic operations', 'Symbolic/Number Analogy', 'Trends', 'Figural Analogy', 'Space Orientation', 'Semantic Classification', 'Venn Diagrams'] },
     { name: 'English Language and Comprehension', questions: 45, duration: 30, topics: ['Vocabulary', 'Grammar', 'Sentence Structure', 'Synonyms', 'Antonyms', 'Spot the Error', 'Fill in the Blanks', 'Synonyms/Homonyms', 'Antonyms'] },
     { name: 'General Awareness', questions: 25, duration: 30, topics: ['History', 'Culture', 'Geography', 'Economic Scene', 'General policy', 'Scientific research'] }

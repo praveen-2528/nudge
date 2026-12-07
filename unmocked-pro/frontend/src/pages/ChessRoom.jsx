@@ -97,7 +97,7 @@ export default function ChessRoom() {
   }, [game, whiteTime, blackTime, chatMessages, timeoutWinner, gameEndReason, roomInfo?.status]);
 
   const handleLeaveRoom = () => {
-    navigate('/dashboard');
+    navigate('/home');
   };
 
   useEffect(() => {
@@ -135,7 +135,7 @@ export default function ChessRoom() {
 
   useEffect(() => {
     if (!user?.id) {
-      navigate('/login');
+      window.location.href = '/';
       return;
     }
 

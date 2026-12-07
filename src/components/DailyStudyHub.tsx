@@ -9,6 +9,7 @@ import {
   getFocusTopics,
   saveFocusTopics,
   toggleProblemTypeStatus,
+  toggleProblemStrike,
   EXAM_CATEGORIES,
   getDailyAgenda,
   addDailyAgendaItem,
@@ -42,12 +43,16 @@ interface DailyStudyHubProps {
   onBackToWarmup: () => void;
   onGoHome?: () => void;
   initialTopicName?: string;
+  selectedExamOverride?: ExamCategory;
+  onExamChange?: (exam: ExamCategory) => void;
 }
 
 export default function DailyStudyHub({
   onBackToWarmup,
   onGoHome,
   initialTopicName,
+  selectedExamOverride,
+  onExamChange,
 }: DailyStudyHubProps) {
   // --- Daily Log & Tracker State ---
   const [dailyLog, setDailyLog] = useState<DailyStudyLog>(() => getDailyStudyLog());
@@ -68,9 +73,15 @@ export default function DailyStudyHub({
   const [newAgendaMins, setNewAgendaMins] = useState(25);
 
   // --- Filter & Add State ---
-  const [selectedExam, setSelectedExam] = useState<ExamCategory>('all');
+  const [selectedExam, setSelectedExam] = useState<ExamCategory>(selectedExamOverride || 'all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'critical' | 'to_practice' | 'mastered'>('all');
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (selectedExamOverride) {
+      setSelectedExam(selectedExamOverride);
+    }
+  }, [selectedExamOverride]);
 
   // New topic form state
   const [newTopicName, setNewTopicName] = useState('');
@@ -95,14 +106,9 @@ export default function DailyStudyHub({
       timerRef.current = setInterval(() => {
         setElapsedOrRemaining(prev => {
           if (timerMode === 'countdown') {
-            if (prev <= 1) {
-              handleCompleteSession(countdownDuration);
-              return 0;
-            }
-            return prev - 1;
-          } else {
-            return prev + 1;
+            return prev <= 1 ? 0 : prev - 1;
           }
+          return prev + 1;
         });
       }, 1000);
     }
@@ -110,7 +116,7 @@ export default function DailyStudyHub({
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [isTimerRunning, timerMode, countdownDuration]);
+  }, [isTimerRunning, timerMode]);
 
   // Start / Pause Timer
   const handleToggleTimer = useCallback(() => {
@@ -147,6 +153,12 @@ export default function DailyStudyHub({
     }
   }, [timerMode, countdownDuration, elapsedOrRemaining, activeTopicTag]);
 
+  useEffect(() => {
+    if (isTimerRunning && timerMode === 'countdown' && elapsedOrRemaining === 0) {
+      handleCompleteSession(countdownDuration);
+    }
+  }, [isTimerRunning, timerMode, elapsedOrRemaining, countdownDuration, handleCompleteSession]);
+
   // Mode change
   const handleModeChange = (mode: 'stopwatch' | 'countdown') => {
     setIsTimerRunning(false);
@@ -169,6 +181,12 @@ export default function DailyStudyHub({
   // Toggle problem status in knowledge bank
   const handleToggleProblem = (topicId: string, probId: string) => {
     const updated = toggleProblemTypeStatus(topicId, probId);
+    setFocusTopics([...updated]);
+  };
+
+  // Direct 1-click check/uncheck for checkboxes
+  const handleToggleStrike = (topicId: string, probId: string) => {
+    const updated = toggleProblemStrike(topicId, probId);
     setFocusTopics([...updated]);
   };
 
@@ -220,9 +238,10 @@ export default function DailyStudyHub({
     e.preventDefault();
     if (!newTopicName.trim()) return;
 
+    const uniqueId = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const newCard: FocusTopic = {
-      id: 'focus_custom_' + Date.now(),
-      topicId: 'custom_' + Date.now(),
+      id: 'focus_custom_' + uniqueId,
+      topicId: 'custom_' + uniqueId,
       topicName: newTopicName.trim(),
       subjectName: newSubjectName.trim() || 'General Syllabus',
       examCategory: newExamCat,
@@ -232,7 +251,7 @@ export default function DailyStudyHub({
       isCompleted: false,
       problemTypes: [
         {
-          id: 'pt_custom_1',
+          id: 'pt_custom_' + uniqueId,
           title: newProblemTitle.trim() || 'Core Question Pattern',
           pattern: newProblemPattern.trim() || 'Practice standard model questions from syllabus.',
           drillTip: newProblemTip.trim() || 'Focus on step accuracy before speed.',
@@ -288,6 +307,113 @@ export default function DailyStudyHub({
     return true;
   });
 
+  const renderProblemRow = (
+    topic: FocusTopic,
+    prob: FocusTopic['problemTypes'][number],
+    isConfusing: boolean
+  ) => {
+    const isStriked = Boolean(prob.isStriked || prob.status === 'mastered');
+    const statusLabel = isStriked
+      ? 'Mastered'
+      : prob.status === 'in_progress'
+      ? 'In Progress'
+      : 'To Practice';
+    const cardTone = isStriked
+      ? 'bg-[var(--surface-raised-soft)] border-[var(--border-subtle)] opacity-60'
+      : isConfusing
+      ? 'bg-[var(--accent-soft)] border-[var(--accent-border)]'
+      : 'bg-[var(--sage-soft)] border-[var(--sage-border)]';
+    const checkboxTone = isConfusing
+      ? 'border-[var(--accent-border)] checked:bg-[var(--accent)] checked:border-[var(--accent)]'
+      : 'border-[var(--sage-border)] checked:bg-[var(--sage)] checked:border-[var(--sage)]';
+
+    return (
+      <div
+        key={prob.id}
+        className={`flex flex-col sm:flex-row sm:items-start justify-between gap-3 p-3.5 rounded-xl border transition-smooth ${cardTone}`}
+      >
+        <div className="flex items-start gap-2.5 flex-1 min-w-0">
+          <div className="relative flex-shrink-0 mt-0.5 w-[18px] h-[18px]">
+            <input
+              type="checkbox"
+              checked={isStriked}
+              onChange={() => handleToggleStrike(topic.id, prob.id)}
+              aria-label={`Check off ${prob.title}`}
+              title="Check off / strike progress"
+              className={`appearance-none w-[18px] h-[18px] rounded-md border bg-[var(--surface)] transition-smooth cursor-pointer block ${checkboxTone}`}
+            />
+            {isStriked && (
+              <IconCheck
+                size={12}
+                strokeWidth={2.8}
+                className="pointer-events-none absolute inset-0 m-auto text-white"
+              />
+            )}
+          </div>
+          <div className="flex-1 min-w-0">
+            <h4
+              onClick={() => handleToggleStrike(topic.id, prob.id)}
+              className={`text-xs font-bold cursor-pointer select-none ${
+                isStriked
+                  ? 'line-through text-[var(--text-tertiary)]'
+                  : isConfusing
+                  ? 'text-[var(--text-primary)] hover:text-[var(--accent)]'
+                  : 'text-[var(--text-primary)] hover:text-[var(--sage)]'
+              }`}
+            >
+              {prob.title}
+            </h4>
+            <p className={`text-xs leading-relaxed mt-1 ${
+              isStriked ? 'line-through text-[var(--text-tertiary)]' : 'text-[var(--text-secondary)]'
+            }`}>
+              {prob.pattern}
+            </p>
+            {prob.drillTip && !isStriked && (
+              <p className={`text-[11px] font-semibold mt-1.5 flex items-start gap-1.5 ${
+                isConfusing ? 'text-[var(--accent)]' : 'text-[var(--sage)]'
+              }`}>
+                {isConfusing ? (
+                  <IconAlertTriangle size={13} className="mt-0.5 text-[var(--accent)]" />
+                ) : (
+                  <IconLightbulb size={13} className="mt-0.5 text-[var(--sage)]" />
+                )}
+                <span>
+                  <strong>{isConfusing ? 'Trap Warning:' : 'Tip:'}</strong> {prob.drillTip}
+                </span>
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 self-start sm:self-center flex-shrink-0">
+          <button
+            type="button"
+            onClick={() => handleQuickAddAgenda(`${topic.topicName}: ${prob.title}`, isConfusing ? 30 : 25)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-smooth active:scale-[0.95]"
+            title="Add to Agenda"
+          >
+            <IconPlus size={11} />
+            <span>Agenda</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleProblem(topic.id, prob.id)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-transparent transition-smooth active:scale-[0.95] ${
+              isStriked
+                ? 'bg-[var(--success-muted)] text-[var(--success)]'
+                : prob.status === 'in_progress'
+                ? 'bg-[var(--warn-muted)] text-[var(--warn)]'
+                : 'bg-[var(--surface-raised)] text-[var(--text-secondary)]'
+            }`}
+          >
+            {isStriked ? <IconCheckCircle size={13} /> : <IconStatusOpen size={13} />}
+            <span>{statusLabel}</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="flex-1 flex flex-col max-w-7xl mx-auto w-full px-4 sm:px-6 pt-3 pb-24">
       {/* Top Header Bar with Background Blur */}
@@ -322,7 +448,7 @@ export default function DailyStudyHub({
           )}
           <button
             onClick={onBackToWarmup}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--surface-raised)] border border-[var(--border)] text-xs font-bold text-[var(--text-primary)] transition-smooth hover:border-[var(--accent)] hover:text-[var(--accent)] active:scale-[0.97] shadow-xs"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--surface-raised)] border border-[var(--border)] text-xs font-bold text-[var(--text-primary)] transition-smooth hover:border-[var(--accent)] hover:text-[var(--accent)] active:scale-[0.97] shadow-sm"
           >
             <IconBolt size={14} className="text-[var(--accent)]" />
             <span>60s Warm-Up Drill</span>
@@ -380,7 +506,7 @@ export default function DailyStudyHub({
                     onClick={() => setDailyLog(updateDailyGoal(hrs))}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-smooth ${
                       Math.round(dailyLog.dailyGoalSeconds / 3600) === hrs
-                        ? 'bg-[var(--accent-muted)] text-[var(--accent)] border border-[var(--accent)] shadow-xs'
+                        ? 'bg-[var(--accent-muted)] text-[var(--accent)] border border-[var(--accent)] shadow-sm'
                         : 'bg-[var(--surface-raised)] text-[var(--text-secondary)] border border-[var(--border)] hover:text-[var(--text-primary)] hover:border-[var(--sage)]'
                     }`}
                   >
@@ -405,7 +531,7 @@ export default function DailyStudyHub({
                   onClick={() => handleModeChange('countdown')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-smooth ${
                     timerMode === 'countdown'
-                      ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-xs'
+                      ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-sm'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -415,7 +541,7 @@ export default function DailyStudyHub({
                   onClick={() => handleModeChange('stopwatch')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-smooth ${
                     timerMode === 'stopwatch'
-                      ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-xs'
+                      ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-sm'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -450,7 +576,7 @@ export default function DailyStudyHub({
                     onClick={() => handleCountdownOption(opt.sec)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-smooth ${
                       countdownDuration === opt.sec
-                        ? 'bg-[var(--accent)] text-[var(--background)] font-bold shadow-xs'
+                        ? 'bg-[var(--accent)] text-[var(--background)] font-bold shadow-sm'
                         : 'bg-[var(--surface-raised)] text-[var(--text-secondary)] border border-[var(--border)] hover:text-[var(--text-primary)] hover:border-[var(--sage)]'
                     }`}
                   >
@@ -755,7 +881,10 @@ export default function DailyStudyHub({
               return (
                 <button
                   key={cat.id}
-                  onClick={() => setSelectedExam(cat.id)}
+                  onClick={() => {
+                    setSelectedExam(cat.id);
+                    onExamChange?.(cat.id);
+                  }}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-smooth ${
                     isSelected
                       ? 'bg-[var(--accent)] text-white font-semibold'
@@ -869,188 +998,30 @@ export default function DailyStudyHub({
 
                 {/* Problem Types Sub-List: Partitioned into Must-See & Confusing */}
                 <div className="space-y-4 pt-3 border-t border-[var(--border-subtle)]">
-                  {/* 1. MUST-SEE QUESTION TYPES */}
-                  {topic.problemTypes.filter(p => p.category === 'must_see' || !p.category).length > 0 && (
+                  {topic.problemTypes.filter(p => p.category !== 'confusing').length > 0 && (
                     <div className="space-y-2">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--sage)] flex items-center gap-1.5">
                         <IconBolt size={13} />
                         <span>Must-See Question Types (Core Patterns)</span>
                       </span>
-
                       <div className="space-y-2">
-                        {topic.problemTypes.filter(p => p.category === 'must_see' || !p.category).map(prob => {
-                          const isStriked = prob.isStriked || prob.status === 'mastered';
-                          return (
-                            <div
-                              key={prob.id}
-                              className={`flex flex-col sm:flex-row sm:items-start justify-between gap-3 p-3.5 rounded-xl border transition-smooth ${
-                                isStriked
-                                  ? 'bg-[var(--surface-raised-soft)] border-[var(--border-subtle)] opacity-60'
-                                  : 'bg-[var(--sage-soft)] border-[var(--sage-border)]'
-                              }`}
-                            >
-                              <div className="flex items-start gap-2.5 flex-1 min-w-0">
-                                <div className="relative flex-shrink-0 mt-0.5 w-[18px] h-[18px]">
-                                  <input
-                                    type="checkbox"
-                                    checked={isStriked}
-                                    onChange={() => handleToggleProblem(topic.id, prob.id)}
-                                    aria-label={`Check off ${prob.title}`}
-                                    title="Check off / strike progress"
-                                    className="appearance-none w-[18px] h-[18px] rounded-md border border-[var(--sage-border)] bg-[var(--surface)] checked:bg-[var(--sage)] checked:border-[var(--sage)] transition-smooth cursor-pointer block"
-                                  />
-                                  {isStriked && (
-                                    <IconCheck
-                                      size={12}
-                                      strokeWidth={2.8}
-                                      className="pointer-events-none absolute inset-0 m-auto text-white"
-                                    />
-                                  )}
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  <h4
-                                    onClick={() => handleToggleProblem(topic.id, prob.id)}
-                                    className={`text-xs font-bold cursor-pointer select-none ${
-                                      isStriked
-                                        ? 'line-through text-[var(--text-tertiary)]'
-                                        : 'text-[var(--text-primary)] hover:text-[var(--sage)]'
-                                    }`}
-                                  >
-                                    {prob.title}
-                                  </h4>
-                                  <p className={`text-xs leading-relaxed mt-1 ${
-                                    isStriked ? 'line-through text-[var(--text-tertiary)]' : 'text-[var(--text-secondary)]'
-                                  }`}>
-                                    {prob.pattern}
-                                  </p>
-                                  {prob.drillTip && !isStriked && (
-                                    <p className="text-[11px] text-[var(--sage)] font-semibold mt-1.5 flex items-start gap-1.5">
-                                      <IconLightbulb size={13} className="mt-0.5 text-[var(--sage)]" />
-                                      <span>
-                                        <strong>Tip:</strong> {prob.drillTip}
-                                      </span>
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-2 self-start sm:self-center flex-shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickAddAgenda(`${topic.topicName}: ${prob.title}`, 25)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-smooth active:scale-[0.95]"
-                                  title="Add to Agenda"
-                                >
-                                  <IconPlus size={11} />
-                                  <span>Agenda</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleProblem(topic.id, prob.id)}
-                                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-transparent transition-smooth active:scale-[0.95] ${
-                                    isStriked ? 'bg-[var(--success-muted)] text-[var(--success)]' : 'bg-[var(--surface-raised)] text-[var(--text-secondary)]'
-                                  }`}
-                                >
-                                  {isStriked ? <IconCheckCircle size={13} /> : <IconStatusOpen size={13} />}
-                                  <span>{isStriked ? 'Mastered' : 'To Practice'}</span>
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
+                        {topic.problemTypes
+                          .filter(p => p.category !== 'confusing')
+                          .map(prob => renderProblemRow(topic, prob, false))}
                       </div>
                     </div>
                   )}
 
-                  {/* 2. MOST CONFUSING QUESTION TYPES */}
                   {topic.problemTypes.filter(p => p.category === 'confusing').length > 0 && (
                     <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)] flex items-center gap-1.5">
                         <IconAlertTriangle size={13} />
                         <span>Most Confusing Question Types (Pitfalls & Traps)</span>
                       </span>
-
                       <div className="space-y-2">
-                        {topic.problemTypes.filter(p => p.category === 'confusing').map(prob => {
-                          const isStriked = prob.isStriked || prob.status === 'mastered';
-                          return (
-                            <div
-                              key={prob.id}
-                              className={`flex flex-col sm:flex-row sm:items-start justify-between gap-3 p-3.5 rounded-xl border transition-smooth ${
-                                isStriked
-                                  ? 'bg-[var(--surface-raised-soft)] border-[var(--border-subtle)] opacity-60'
-                                  : 'bg-[var(--accent-soft)] border-[var(--accent-border)]'
-                              }`}
-                            >
-                              <div className="flex items-start gap-2.5 flex-1 min-w-0">
-                                <div className="relative flex-shrink-0 mt-0.5 w-[18px] h-[18px]">
-                                  <input
-                                    type="checkbox"
-                                    checked={isStriked}
-                                    onChange={() => handleToggleProblem(topic.id, prob.id)}
-                                    aria-label={`Check off ${prob.title}`}
-                                    title="Check off / strike progress"
-                                    className="appearance-none w-[18px] h-[18px] rounded-md border border-[var(--accent-border)] bg-[var(--surface)] checked:bg-[var(--accent)] checked:border-[var(--accent)] transition-smooth cursor-pointer block"
-                                  />
-                                  {isStriked && (
-                                    <IconCheck
-                                      size={12}
-                                      strokeWidth={2.8}
-                                      className="pointer-events-none absolute inset-0 m-auto text-white"
-                                    />
-                                  )}
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  <h4
-                                    onClick={() => handleToggleProblem(topic.id, prob.id)}
-                                    className={`text-xs font-bold cursor-pointer select-none ${
-                                      isStriked
-                                        ? 'line-through text-[var(--text-tertiary)]'
-                                        : 'text-[var(--text-primary)] hover:text-[var(--accent)]'
-                                    }`}
-                                  >
-                                    {prob.title}
-                                  </h4>
-                                  <p className={`text-xs leading-relaxed mt-1 ${
-                                    isStriked ? 'line-through text-[var(--text-tertiary)]' : 'text-[var(--text-secondary)]'
-                                  }`}>
-                                    {prob.pattern}
-                                  </p>
-                                  {prob.drillTip && !isStriked && (
-                                    <p className="text-[11px] text-[var(--accent)] font-semibold mt-1.5 flex items-start gap-1.5">
-                                      <IconAlertTriangle size={13} className="mt-0.5 text-[var(--accent)]" />
-                                      <span>
-                                        <strong>Trap Warning:</strong> {prob.drillTip}
-                                      </span>
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-2 self-start sm:self-center flex-shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickAddAgenda(`${topic.topicName}: ${prob.title}`, 30)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-smooth active:scale-[0.95]"
-                                  title="Add to Agenda"
-                                >
-                                  <IconPlus size={11} />
-                                  <span>Agenda</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleProblem(topic.id, prob.id)}
-                                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-transparent transition-smooth active:scale-[0.95] ${
-                                    isStriked ? 'bg-[var(--success-muted)] text-[var(--success)]' : 'bg-[var(--surface-raised)] text-[var(--text-secondary)]'
-                                  }`}
-                                >
-                                  {isStriked ? <IconCheckCircle size={13} /> : <IconStatusOpen size={13} />}
-                                  <span>{isStriked ? 'Mastered' : 'To Practice'}</span>
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
+                        {topic.problemTypes
+                          .filter(p => p.category === 'confusing')
+                          .map(prob => renderProblemRow(topic, prob, true))}
                       </div>
                     </div>
                   )}

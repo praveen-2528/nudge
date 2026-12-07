@@ -1,4 +1,4 @@
-import { ExamCategory, Question, ProblemTypeItem } from '../../types';
+import { ExamCategory, Question, ProblemTypeItem, CurrentAffairItem } from '../../types';
 
 export interface ParsedDailyPack {
   packDate: string;
@@ -10,6 +10,7 @@ export interface ParsedDailyPack {
   warmupQuestions: (Question & { isDaily?: boolean })[];
   focusPatterns: ProblemTypeItem[];
   agendaTasks: { title: string; estimatedMinutes: number }[];
+  currentAffairs?: CurrentAffairItem[];
   unmockedBlueprintId: string | null;
   rawPayload: Record<string, unknown>;
 }

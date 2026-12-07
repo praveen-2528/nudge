@@ -327,6 +327,44 @@ export function IconClipboardCheck({ size = 16, className = '', strokeWidth = 1.
   );
 }
 
+export function IconNote({ size = 16, className = '', strokeWidth = 1.85, duotone = true }: IconProps) {
+  return (
+    <svg {...baseProps(size, strokeWidth, className)}>
+      <path
+        d="M5 4.2C5 3.4 5.6 2.8 6.4 2.8H17.6C18.4 2.8 19 3.4 19 4.2V16L14.5 20.8H6.4C5.6 20.8 5 20.2 5 19.4V4.2Z"
+        fill={duotone ? 'currentColor' : 'none'}
+        fillOpacity={duotone ? 0.12 : 0}
+      />
+      <path d="M14.5 20.8V16.8C14.5 16.2 15 15.8 15.6 15.8H19" />
+      <path d="M8.5 8.2H15.5M8.5 11.8H15.5M8.5 15.4H12" />
+    </svg>
+  );
+}
+
+export function IconPin({ size = 14, className = '', strokeWidth = 1.85, duotone = false }: IconProps) {
+  return (
+    <svg {...baseProps(size, strokeWidth, className)}>
+      <path
+        d="M9 4H15L14 10L17 13V14.5H7V13L10 10L9 4Z"
+        fill={duotone ? 'currentColor' : 'none'}
+        fillOpacity={duotone ? 0.2 : 0}
+      />
+      <path d="M12 14.5V20.5" />
+    </svg>
+  );
+}
+
+export function IconTrash({ size = 14, className = '', strokeWidth = 1.85 }: IconProps) {
+  return (
+    <svg {...baseProps(size, strokeWidth, className)}>
+      <path d="M4.5 7H19.5" />
+      <path d="M9.5 7V4.5H14.5V7" />
+      <path d="M6.5 7L7.5 19.2C7.6 19.9 8.1 20.5 8.8 20.5H15.2C15.9 20.5 16.4 19.9 16.5 19.2L17.5 7" />
+      <path d="M10 10.5V16.5M14 10.5V16.5" />
+    </svg>
+  );
+}
+
 // ====================================================
 // EXAM & ENERGY SELECTOR ICONS
 // ====================================================

@@ -8,6 +8,7 @@ import {
   updateMasteryFromSession,
   getStats,
   getDailyStudyLog,
+  getStudyNotes,
   DailyPackSummary,
   NudgeUser,
   NudgeBootstrapPayload,
@@ -18,11 +19,12 @@ import {
   getSavedExamPreference,
   saveExamPreference,
   saveExamPreferenceLocal,
+  clearNudgeLocalWorkspaceCache,
 } from '../lib/engine';
 import LaunchScreen from '../components/LaunchScreen';
 import QuestionCard from '../components/QuestionCard';
 import ResultScreen from '../components/ResultScreen';
-import DailyStudyHub from '../components/DailyStudyHub';
+import NotesModal from '../components/NotesModal';
 import Interactive3DBackground from '../components/Interactive3DBackground';
 import LeafCurtainTransition from '../components/LeafCurtainTransition';
 import LoginScreen from '../components/LoginScreen';
@@ -30,7 +32,7 @@ import HeaderExamSelector from '../components/HeaderExamSelector';
 import { NudgeLogoMark } from '../components/NudgeLogo';
 import { IconUser, IconLogOut } from '../components/Icons';
 
-type AppScreen = 'launch' | 'warmup' | 'result' | 'study_hub';
+type AppScreen = 'launch' | 'warmup' | 'result';
 type AppTheme = 'offwhite' | 'deepsage';
 
 interface SessionResult {
@@ -52,7 +54,10 @@ export default function Home() {
   const [results, setResults] = useState<SessionResult[]>([]);
   const [sessionStartTime, setSessionStartTime] = useState(0);
   const [questionStartTime, setQuestionStartTime] = useState(0);
-  const [selectedTopicForStudy, setSelectedTopicForStudy] = useState<string>('');
+  const [notesTopicHint, setNotesTopicHint] = useState<string>('');
+  const [isNotesOpen, setIsNotesOpen] = useState<boolean>(false);
+  const [notesCount, setNotesCount] = useState<number>(0);
+  const [pinnedTimerTopic, setPinnedTimerTopic] = useState<string>('');
   const [accumulatedTodaySeconds, setAccumulatedTodaySeconds] = useState<number>(0);
   const [isSessionActive, setIsSessionActive] = useState<boolean>(false);
   const [isHomeTimerRunning, setIsHomeTimerRunning] = useState<boolean>(false);
@@ -75,6 +80,7 @@ export default function Home() {
   });
 
   const manualExamOverrideRef = useRef<boolean>(false);
+  const hasLoadedThemeRef = useRef<boolean>(false);
 
   const bootstrapWorkspace = useCallback(async () => {
     try {
@@ -105,6 +111,7 @@ export default function Home() {
       const log = getDailyStudyLog();
       setAccumulatedTodaySeconds(log.totalSeconds);
       setStats(getStats());
+      setNotesCount(getStudyNotes().length);
       setSyncVersion(v => v + 1);
     } catch {
       const localPref = getSavedExamPreference();
@@ -141,9 +148,30 @@ export default function Home() {
     [exam, user?.id]
   );
 
-  // Sync theme with html data-theme attribute
+  // Load saved theme from localStorage on mount (synced with UnMocked Pro's nudge_theme key)
   useEffect(() => {
+    try {
+      const savedTheme = localStorage.getItem('nudge_theme');
+      if (savedTheme === 'deepsage' || savedTheme === 'offwhite') {
+        setTheme(savedTheme);
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+    } catch {
+      // Ignore storage errors
+    } finally {
+      hasLoadedThemeRef.current = true;
+    }
+  }, []);
+
+  // Sync theme with html data-theme attribute & localStorage
+  useEffect(() => {
+    if (!hasLoadedThemeRef.current) return;
     document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('nudge_theme', theme);
+    } catch {
+      // Ignore storage errors
+    }
   }, [theme]);
 
   // Sync accumulated seconds & user stats after mount (avoids SSR hydration mismatch)
@@ -174,14 +202,14 @@ export default function Home() {
     setIsTransitionActive(false);
   }, []);
 
-  const startSession = useCallback(() => {
-    const set = selectWarmupSet(exam, stage);
+  const startSession = useCallback((coldStartSubject = 'all') => {
+    const set = selectWarmupSet(exam, stage, coldStartSubject);
     setQuestions(set);
     setCurrentIndex(0);
     setResults([]);
     setSessionStartTime(Date.now());
     setQuestionStartTime(Date.now());
-    setIsSessionActive(true);
+    setIsSessionActive(set.length > 0);
     setScreen('warmup');
   }, [exam, stage]);
 
@@ -207,7 +235,13 @@ export default function Home() {
       // Warm-up set complete
       setIsSessionActive(false);
       updateMasteryFromSession(updatedResults);
-      syncWarmupCompleteToServer(updatedResults, exam, energy).catch(() => {});
+      syncWarmupCompleteToServer(updatedResults, exam, energy)
+        .then((res) => {
+          if (typeof res?.xp === 'number') {
+            setUser(prev => (prev ? { ...prev, xp: res.xp } : prev));
+          }
+        })
+        .catch(() => {});
       setStats(getStats());
       const diag = diagnoseWeakTopic(updatedResults, exam);
       setRecommendation(diag);
@@ -215,13 +249,13 @@ export default function Home() {
         setScreen('result');
       });
     }
-  }, [questions, currentIndex, questionStartTime, results, exam, energy]);
+  }, [questions, currentIndex, questionStartTime, results, exam, energy, triggerTransition]);
 
-  const openStudyHub = useCallback((prefillTopic?: string) => {
+  const openNotes = useCallback((prefillTopic?: string) => {
     if (prefillTopic) {
-      setSelectedTopicForStudy(prefillTopic);
+      setNotesTopicHint(prefillTopic);
     }
-    setScreen('study_hub');
+    setIsNotesOpen(true);
   }, []);
 
   const goHome = useCallback(() => {
@@ -244,6 +278,7 @@ export default function Home() {
     }
     setCloudSyncEnabled(false);
     syncUnmockedUserMirror(null);
+    clearNudgeLocalWorkspaceCache();
     manualExamOverrideRef.current = false;
     setIsHomeTimerRunning(false);
     setScreen('launch');
@@ -365,8 +400,11 @@ export default function Home() {
               <LaunchScreen
                 exam={exam}
                 stage={stage}
-                onStart={() => triggerTransition(startSession)}
-                onOpenStudyHub={(topic) => triggerTransition(() => openStudyHub(topic))}
+                onStart={(coldStartSubject) => triggerTransition(() => startSession(coldStartSubject))}
+                onOpenNotes={openNotes}
+                notesCount={notesCount}
+                onNotesChanged={() => setNotesCount(getStudyNotes().length)}
+                pinnedTimerTopic={pinnedTimerTopic}
                 user={user}
                 dailyPacks={dailyPacks}
                 syncVersion={syncVersion}
@@ -377,14 +415,32 @@ export default function Home() {
               />
             )}
 
-            {screen === 'warmup' && questions.length > 0 && (
-              <QuestionCard
-                question={questions[currentIndex]}
-                questionNumber={currentIndex + 1}
-                totalQuestions={questions.length}
-                onRate={handleRate}
-                isDistantRecall={currentIndex === questions.length - 1}
-              />
+            {screen === 'warmup' && (
+              questions.length > 0 ? (
+                <QuestionCard
+                  question={questions[currentIndex]}
+                  questionNumber={currentIndex + 1}
+                  totalQuestions={questions.length}
+                  onRate={handleRate}
+                  isDistantRecall={currentIndex === questions.length - 1}
+                />
+              ) : (
+                <div className="flex-1 flex items-center justify-center p-6">
+                  <div className="max-w-md w-full p-6 rounded-2xl bg-[var(--surface-raised)] border border-[var(--border)] text-center space-y-3 shadow-sm">
+                    <h2 className="text-base font-bold text-[var(--text-primary)]">No Cold Start questions loaded yet</h2>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Sync your daily study brief via IMAP or add revision checkpoints in Notes first.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => triggerTransition(goHome)}
+                      className="px-4 py-2 rounded-xl bg-[var(--sage)] text-white text-xs font-bold cursor-pointer"
+                    >
+                      Back to Launchpad
+                    </button>
+                  </div>
+                </div>
+              )
             )}
 
             {screen === 'result' && (
@@ -394,19 +450,23 @@ export default function Home() {
                 exam={exam}
                 stage={stage}
                 recommendation={recommendation}
-                onOpenStudyHub={(topic) => triggerTransition(() => openStudyHub(topic))}
+                onOpenNotes={openNotes}
                 onGoHome={() => triggerTransition(goHome)}
                 stats={stats}
               />
             )}
 
-            {screen === 'study_hub' && (
-              <DailyStudyHub
-                onBackToWarmup={() => triggerTransition(startSession)}
-                onGoHome={() => triggerTransition(goHome)}
-                initialTopicName={selectedTopicForStudy || recommendation?.topicName}
-              />
-            )}
+            <NotesModal
+              isOpen={isNotesOpen}
+              onClose={() => setIsNotesOpen(false)}
+              activeTopicTag={notesTopicHint}
+              onSelectTimerTopic={(topicLabel) => {
+                setPinnedTimerTopic(topicLabel);
+                setScreen('launch');
+              }}
+              onNotesChanged={(list) => setNotesCount(list.length)}
+              syncVersion={syncVersion}
+            />
           </>
         )}
       </div>

@@ -43,6 +43,12 @@ export default function Login() {
       if (data.requiresPasswordReset) {
         navigate('/reset-password', { state: { token: data.token } });
       } else {
+        // Also sync Nudge HTTP-only session cookie when running behind unified gateway
+        await fetch('/api/nudge/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(formData),
+        }).catch(() => {});
         setUser(data.user);
         if (data.user.is_admin) {
           navigate('/admin');
@@ -108,7 +114,7 @@ export default function Login() {
               />
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
-              <Link to="/reset" style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', textDecoration: 'none' }}>Forgot password?</Link>
+              <Link to="/reset-password" style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', textDecoration: 'none' }}>Forgot password?</Link>
             </div>
           </div>
 

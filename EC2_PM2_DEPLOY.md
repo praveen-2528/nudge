@@ -11,13 +11,15 @@ Browser (Port 80 / 443 via Nginx)
   ├── /                ──▶ nudge-web (Next.js, Port 3000)
   ├── /api/nudge/*     ──▶ nudge-web (Next.js Auth, Email OTP, Daily Packs, Session Logs)
   ├── /home, /test*    ──▶ unmocked-api (Express + Vite Dist, Port 3001)
-  └── /api/*           ──▶ unmocked-api (Port 3001)
+  ├── /socket.io/*     ──▶ unmocked-api (Socket.IO live rooms & chess, Port 3001)
+  └── /api/*           ──▶ unmocked-api (Port 3001, admin protected by signed nudge_session)
 
 Background Workers (PM2)
   └── nudge-imap-worker ──▶ Polls Gmail IMAP every 30 min -> writes both `nudge_daily_packs` & `daily_updates`
+                            (`unmocked-api` runs with `DISABLE_UNMOCKED_EMAIL_SYNC=true` so it does not double-poll)
 
 Shared Storage (WAL mode enabled)
-  └── /home/ubuntu/unmocked-pro/backend/unmocked.db
+  └── /home/ubuntu/nudge/data/unmocked.db (resolved via root `.env` `DATABASE_PATH`)
 ```
 
 ---
@@ -27,14 +29,15 @@ Shared Storage (WAL mode enabled)
 ```bash
 # Install Node.js 20+ and PM2
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt-get install -y nodejs nginx sqlite3
+sudo apt-get install -y nodejs nginx sqlite3 build-essential python3
 sudo npm install -g pm2
 ```
 
-Point Nudge's `.env` directly at UnMocked Pro's existing SQLite database:
+Place your SQLite database file (for example `/home/ubuntu/nudge/data/unmocked.db`) and configure `.env`:
 
 ```bash
 cd /home/ubuntu/nudge
+mkdir -p data
 cp .env.example .env
 nano .env
 ```
@@ -42,33 +45,39 @@ nano .env
 Set these key values in `.env`:
 
 ```env
-DATABASE_PATH=/home/ubuntu/unmocked-pro/backend/unmocked.db
+DATABASE_PATH=/home/ubuntu/nudge/data/unmocked.db
 NUDGE_AUTH_SECRET=<run: openssl rand -hex 32>
-COOKIE_SECURE=true                  # true once HTTPS / Certbot is enabled, false for plain HTTP
+COOKIE_SECURE=false                 # set true once HTTPS / Certbot is enabled, false for plain HTTP
 NEXT_PUBLIC_UNMOCKED_URL=/home
 IMAP_USER=your-gmail@gmail.com
 IMAP_PASS=xxxx-xxxx-xxxx-xxxx       # 16-char Google App Password (used for IMAP + Email OTP!)
 IMAP_ALLOWED_SENDER=                # optional sender whitelist
 ```
 
+> **Important:** `NUDGE_AUTH_SECRET` must stay set and shared across `nudge-web` and `unmocked-api` (`ecosystem.config.js` loads root `.env` and passes the resolved `DATABASE_PATH` to all 3 PM2 processes) so signed `nudge_session` cookies authenticate both Nudge and `/api/admin/*`.
+
 ---
 
 ## 3. Build & Start with PM2
 
+Make sure `src/data/starterPacks.ts` and `src/data/focusData.ts` are present in the repo working tree (if not tracked in git, copy them into `src/data/` before compiling).
+
 ```bash
 cd /home/ubuntu/nudge
-npm install
-npm run build
+npm run install:all
+npx tsc --noEmit
+npm run build:all
 pm2 start ecosystem.config.js
 pm2 save
-pm2 startup   # run the printed sudo command so Nudge boots cleanly after EC2 reboot
+pm2 startup   # run the printed sudo command so all 3 processes boot cleanly after EC2 reboot
 ```
 
-Verify all processes:
+Verify all 3 processes:
 
 ```bash
 pm2 status
 pm2 logs nudge-web
+pm2 logs unmocked-api
 pm2 logs nudge-imap-worker
 ```
 
@@ -83,12 +92,18 @@ sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-(Optional SSL with Let's Encrypt):
+(Recommended SSL with Let's Encrypt):
 ```bash
 sudo apt-get install -y certbot python3-certbot-nginx
 sudo certbot --nginx -d your-domain.com
 ```
-Once SSL is enabled, set `COOKIE_SECURE=true` in `.env` and run `pm2 restart nudge-web --update-env`.
+Once SSL is enabled, set `COOKIE_SECURE=true` in `.env` and run `pm2 restart nudge-web unmocked-api --update-env`.
+
+### Safe Database Backups (WAL Mode)
+
+Because SQLite runs in `WAL` mode, avoid raw `cp` of only `.db`. Either:
+- Click **Download DB Backup** in `/admin` (authenticated via `nudge_session`, generates a consistent single-file snapshot with `VACUUM INTO`), or
+- Run on EC2: `sqlite3 /home/ubuntu/nudge/data/unmocked.db ".backup '/tmp/unmocked_backup.db'"`.
 
 ---
 

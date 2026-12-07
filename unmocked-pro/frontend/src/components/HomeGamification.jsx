@@ -234,10 +234,10 @@ const HomeGamification = ({ children }) => {
                     <BarChart3 size={48} className="text-secondary" />
                     <h3>No Test History Yet</h3>
                     <p>Complete some tests to see your performance trends and start earning XP/badges here!</p>
-                    <Button variant="primary" onClick={() => navigate('/')}>Take a Test</Button>
+                    <Button variant="primary" onClick={() => navigate('/home')}>Take a Test</Button>
                 </Card>
                 <div className="dashboard-back">
-                    <Button variant="ghost" onClick={() => navigate('/')}><ChevronLeft size={16} /> Back</Button>
+                    <Button variant="ghost" onClick={() => navigate('/home')}><ChevronLeft size={16} /> Back</Button>
                 </div>
             </div>
         );
@@ -559,7 +559,7 @@ const HomeGamification = ({ children }) => {
                         <Button 
                             variant="primary" 
                             className="w-full flex-center gap-2" 
-                            onClick={() => navigate('/')}
+                            onClick={() => navigate('/home')}
                         >
                             <Play size={14} fill="currentColor" /> Enter Lobby Setup
                         </Button>
@@ -631,7 +631,7 @@ const HomeGamification = ({ children }) => {
 
             {/* Bottom Actions */}
             <div className="dashboard-actions">
-                <Button variant="ghost" onClick={() => navigate('/')}><ChevronLeft size={16} /> Back to Setup</Button>
+                <Button variant="ghost" onClick={() => navigate('/home')}><ChevronLeft size={16} /> Back to Setup</Button>
                 <Button variant="primary" onClick={() => navigate('/profile')}>👤 Go to My Profile</Button>
                 <Button variant="outline" onClick={handleClear} className="danger-btn"><Trash2 size={16} /> Clear History</Button>
             </div>

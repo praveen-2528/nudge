@@ -14,7 +14,7 @@ export default function Leaderboard() {
 
   useEffect(() => {
     if (!currentUser?.email) {
-      navigate('/');
+      window.location.href = '/';
       return;
     }
     fetch('/api/leaderboard')

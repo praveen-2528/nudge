@@ -42,19 +42,19 @@ const TAG_ORDER: QuestionTag[] = ['EASY', 'TRAP', 'HARD', 'CONCEPT'];
 const TAG_PILL_STYLES: Record<QuestionTag, { idle: string; active: string }> = {
   EASY: {
     idle: 'bg-[var(--sage-soft)] text-[var(--tag-easy-ink)] border border-[var(--sage-border)] hover:border-[var(--sage)]',
-    active: 'bg-[var(--sage)] text-white border border-[var(--sage)] shadow-xs',
+    active: 'bg-[var(--sage)] text-white border border-[var(--sage)] shadow-sm',
   },
   TRAP: {
     idle: 'bg-[var(--accent-soft)] text-[var(--tag-trap-ink)] border border-[var(--accent-border)] hover:border-[var(--accent)]',
-    active: 'bg-[var(--accent)] text-white border border-[var(--accent)] shadow-xs',
+    active: 'bg-[var(--accent)] text-white border border-[var(--accent)] shadow-sm',
   },
   HARD: {
     idle: 'bg-[var(--warn-muted)] text-[var(--tag-hard-ink)] border border-[#c28830]/35 hover:border-[#c28830]',
-    active: 'bg-[#b37416] text-white border border-[#b37416] shadow-xs',
+    active: 'bg-[#b37416] text-white border border-[#b37416] shadow-sm',
   },
   CONCEPT: {
     idle: 'bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--text-secondary)]',
-    active: 'bg-[var(--text-primary)] text-[var(--surface)] border border-[var(--text-primary)] shadow-xs',
+    active: 'bg-[var(--text-primary)] text-[var(--surface)] border border-[var(--text-primary)] shadow-sm',
   },
 };
 
@@ -82,7 +82,7 @@ export default function SyllabusTray({
   onAddToAgenda,
   onSelectTimerTopic,
 }: SyllabusTrayProps) {
-  const [selectedModule, setSelectedModule] = useState<string>('all');
+  const [selectedSubject, setSelectedSubject] = useState<string>('');
   const [activeTopicId, setActiveTopicId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterMode, setFilterMode] = useState<TrayFilter>('all');
@@ -97,9 +97,51 @@ export default function SyllabusTray({
     [topics, exam, stage]
   );
 
+  const getSubjectGroup = (t: FocusTopic) =>
+    t.id.startsWith('daily_focus_')
+      ? 'Daily Brief'
+      : String(t.subjectName || 'Other').split(' · ')[0].trim() || 'Other';
+
+  // Distinct subject tabs of the exam with completion counts (core curriculum first, Daily Brief last)
+  const subjectTabs = useMemo(() => {
+    const order = ['Maths', 'English', 'GA', 'Computer'];
+    const map = new Map<string, { name: string; subtypesCount: number; doneCount: number }>();
+    for (const t of scopedTopics) {
+      const name = getSubjectGroup(t);
+      const existing = map.get(name) || { name, subtypesCount: 0, doneCount: 0 };
+      existing.subtypesCount += t.problemTypes.length;
+      existing.doneCount += t.problemTypes.filter(isProbDone).length;
+      map.set(name, existing);
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.name === 'Daily Brief') return 1;
+      if (b.name === 'Daily Brief') return -1;
+      const ia = order.indexOf(a.name);
+      const ib = order.indexOf(b.name);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.name.localeCompare(b.name);
+    });
+  }, [scopedTopics]);
+
+  const effectiveSubject = useMemo(() => {
+    if (subjectTabs.length === 0) return '';
+    if (subjectTabs.some(s => s.name === selectedSubject)) return selectedSubject;
+    return subjectTabs[0].name;
+  }, [subjectTabs, selectedSubject]);
+
+  const subjectScopedTopics = useMemo(
+    () =>
+      effectiveSubject
+        ? scopedTopics.filter(t => getSubjectGroup(t) === effectiveSubject)
+        : [],
+    [scopedTopics, effectiveSubject]
+  );
+
   const allScopedProblems = useMemo(
-    () => scopedTopics.flatMap(t => t.problemTypes),
-    [scopedTopics]
+    () => subjectScopedTopics.flatMap(t => t.problemTypes),
+    [subjectScopedTopics]
   );
 
   const totalCount = allScopedProblems.length;
@@ -116,33 +158,26 @@ export default function SyllabusTray({
     [allScopedProblems]
   );
 
-  // Distinct modules in curriculum order (1. Arithmetic .. 6. Statistics and data)
-  const moduleTabs = useMemo(() => {
-    const map = new Map<string, { name: string; topicsCount: number; subtypesCount: number; doneCount: number }>();
-    for (const t of scopedTopics) {
-      const name = t.subjectName || 'Other';
-      const existing = map.get(name) || { name, topicsCount: 0, subtypesCount: 0, doneCount: 0 };
-      existing.topicsCount += 1;
-      existing.subtypesCount += t.problemTypes.length;
-      existing.doneCount += t.problemTypes.filter(isProbDone).length;
-      map.set(name, existing);
-    }
-    return Array.from(map.values());
-  }, [scopedTopics]);
+  const moduleCount = useMemo(
+    () => new Set(subjectScopedTopics.map(t => t.subjectName || 'Other')).size,
+    [subjectScopedTopics]
+  );
 
-  // Reset invalid selectedModule when exam/stage changes
   useEffect(() => {
-    if (selectedModule !== 'all' && !moduleTabs.some(m => m.name === selectedModule)) {
-      setSelectedModule('all');
+    if (subjectTabs.length === 0) {
+      if (selectedSubject !== '') setSelectedSubject('');
+      return;
     }
-  }, [moduleTabs, selectedModule]);
+    if (!subjectTabs.some(s => s.name === selectedSubject)) {
+      setSelectedSubject(subjectTabs[0].name);
+    }
+  }, [subjectTabs, selectedSubject]);
 
-  // Filtered topics after Module tab + Tag/Status filter + Search query
+  // Filtered topics after Subject tab + Tag/Status filter + Search query
   const filteredTopics = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
-    return scopedTopics
-      .filter(t => selectedModule === 'all' || (t.subjectName || 'Other') === selectedModule)
+    return subjectScopedTopics
       .map(t => {
         const topicMatchesSearch =
           q.length > 0 &&
@@ -168,6 +203,8 @@ export default function SyllabusTray({
           return (
             p.title.toLowerCase().includes(q) ||
             formsText.includes(q) ||
+            (p.pattern || '').toLowerCase().includes(q) ||
+            (p.example || '').toLowerCase().includes(q) ||
             (p.drillTip || '').toLowerCase().includes(q)
           );
         });
@@ -178,7 +215,7 @@ export default function SyllabusTray({
         };
       })
       .filter(t => t.problemTypes.length > 0);
-  }, [scopedTopics, selectedModule, filterMode, searchQuery]);
+  }, [subjectScopedTopics, filterMode, searchQuery]);
 
   // Group filtered topics by module for Left Navigation Rail & Stream View
   const filteredModuleGroups = useMemo(() => {
@@ -234,17 +271,10 @@ export default function SyllabusTray({
     [filteredTopics]
   );
 
-  // Scroll detail pane to top when selecting a topic or module
+  // Scroll detail pane to top when selecting a topic
   const selectTopic = (topicId: string) => {
     setActiveTopicId(topicId);
     setViewMode('focus');
-    if (detailPaneRef.current) {
-      detailPaneRef.current.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  const selectModule = (moduleName: string) => {
-    setSelectedModule(moduleName);
     if (detailPaneRef.current) {
       detailPaneRef.current.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -277,10 +307,37 @@ export default function SyllabusTray({
   const selectedExamLabel = EXAM_CATEGORIES.find(e => e.id === exam)?.label || 'All Exams';
   const stageOptions = EXAM_STAGES[exam] || EXAM_STAGES.all;
   const selectedStageLabel = stageOptions.find(s => s.id === stage)?.label || 'All Stages';
-  const isSscMathsHeader = exam === 'ssc_cgl' || exam === 'all';
+  const hasOnlySscTopics = scopedTopics.length > 0 && scopedTopics.every(t => t.examCategory === 'ssc_cgl');
+  const isSscHeader = exam === 'ssc_cgl' || (exam === 'all' && hasOnlySscTopics);
+  const isEnglishContext =
+    effectiveSubject === 'English' ||
+    Boolean(viewMode === 'focus' && activeTopic?.subjectName?.startsWith('English'));
+  const isMathsContext =
+    effectiveSubject === 'Maths' ||
+    Boolean(viewMode === 'focus' && activeTopic?.subjectName?.startsWith('Maths'));
+  const isGaContext =
+    effectiveSubject === 'GA' ||
+    Boolean(viewMode === 'focus' && activeTopic?.subjectName?.startsWith('GA'));
+  const isComputerContext =
+    effectiveSubject === 'Computer' ||
+    Boolean(viewMode === 'focus' && activeTopic?.subjectName?.startsWith('Computer'));
+
+  const resolveTopicMockExam = (topic?: FocusTopic | null): ExamCategory => {
+    if (exam !== 'all') return exam;
+    if (topic && topic.examCategory !== 'all') return topic.examCategory;
+    return hasOnlySscTopics ? 'ssc_cgl' : 'all';
+  };
+
+  const resolveTopicMockStage = (topic?: FocusTopic | null): string => {
+    if (stage !== 'all') return stage;
+    if (topic?.stages?.includes('tier_2')) return 'tier_2';
+    if (topic?.stages && topic.stages.length > 0) return topic.stages[0];
+    return isSscHeader ? 'tier_2' : stage;
+  };
 
   const renderSubtypeRows = (topic: FocusTopic) => {
-    const effectiveExam = exam !== 'all' ? exam : topic.examCategory;
+    const effectiveExam = resolveTopicMockExam(topic);
+    const effectiveStage = resolveTopicMockStage(topic);
     return (
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] divide-y divide-[var(--border-subtle)] overflow-hidden">
         {topic.problemTypes.map(prob => {
@@ -352,29 +409,53 @@ export default function SyllabusTray({
                     )}
                   </div>
 
-                  {/* Clean Bulleted Forms */}
-                  {forms.length > 0 && (
-                    <ul
-                      className={`mt-2 space-y-1 pl-4 text-xs leading-relaxed list-disc marker:text-[var(--sage-light)] ${
-                        done ? 'line-through text-[var(--text-tertiary)]' : 'text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      {forms.map((formLine, fIdx) => (
-                        <li key={fIdx}>{formLine}</li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {/* Specific TRAP / Key Note (shown only when present and unchecked) */}
-                  {!done && prob.drillTip && (
+                  {/* What Examiner Tests / Explanation */}
+                  {prob.drillTip && (
                     <p
                       className={`mt-2 text-[11.5px] leading-relaxed px-2.5 py-1.5 rounded-lg border ${
-                        hasTrap
+                        done
+                          ? 'bg-[var(--surface-raised-soft)] border-[var(--border-subtle)] text-[var(--text-tertiary)]'
+                          : hasTrap
                           ? 'bg-[var(--surface)] border-[var(--accent-border)] text-[var(--text-primary)]'
                           : 'bg-[var(--surface-raised-soft)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
                       }`}
                     >
+                      <span
+                        className={`font-bold mr-1 ${
+                          done
+                            ? 'text-[var(--text-tertiary)]'
+                            : hasTrap
+                            ? 'text-[var(--tag-trap-ink)]'
+                            : 'text-[var(--sage)]'
+                        }`}
+                      >
+                        {topic.id.startsWith('daily_focus_') ? 'Key focus:' : 'Examiner tests:'}
+                      </span>
                       {prob.drillTip}
+                    </p>
+                  )}
+
+                  {/* Intact Bulleted Example Questions */}
+                  {forms.length > 0 && (
+                    <div className="mt-2">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] mb-1">
+                        {forms.length === 1 ? 'Example Question' : 'Example Questions'}
+                      </span>
+                      <ul
+                        className={`space-y-1 pl-4 text-xs leading-relaxed list-disc marker:text-[var(--sage-light)] ${
+                          done ? 'line-through text-[var(--text-tertiary)]' : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {forms.map((formLine, fIdx) => (
+                          <li key={fIdx}>{formLine}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {!done && prob.example && (
+                    <p className="mt-1.5 text-[11px] font-mono text-[var(--text-secondary)] px-2.5 py-1 rounded-lg bg-[var(--surface-raised-soft)] border border-[var(--border-subtle)]">
+                      Ex: {prob.example}
                     </p>
                   )}
 
@@ -385,8 +466,13 @@ export default function SyllabusTray({
                         effectiveExam,
                         topic.topicName,
                         prob.title,
-                        stage,
-                        topic.subjectName
+                        effectiveStage,
+                        topic.subjectName,
+                        {
+                          tags: prob.tags,
+                          forms,
+                          tip: prob.drillTip || topic.sourceReason,
+                        }
                       )}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--sage-soft)] border border-[var(--sage-border)] text-[11px] font-semibold text-[var(--tag-easy-ink)] hover:bg-[var(--sage)] hover:text-white hover:border-[var(--sage)] transition-smooth"
                     >
@@ -407,7 +493,7 @@ export default function SyllabusTray({
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] transition-smooth cursor-pointer"
                     >
                       <IconPlus size={10} />
-                      <span>Agenda</span>
+                      <span>Note</span>
                     </button>
                   </div>
                 </div>
@@ -465,19 +551,27 @@ export default function SyllabusTray({
         <header className="bg-[var(--surface-raised)] border-b border-[var(--border-subtle)] flex-shrink-0">
           <div className="px-4 sm:px-6 pt-4 pb-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[var(--surface)] border border-[var(--sage-border)] text-[var(--sage)] flex items-center justify-center flex-shrink-0 shadow-2xs">
+              <span className="w-9 h-9 rounded-xl bg-[var(--surface)] border border-[var(--sage-border)] text-[var(--sage)] flex items-center justify-center flex-shrink-0 shadow-sm">
                 <ExamIcon exam={exam} size={17} />
               </span>
               <div className="min-w-0">
                 <h2 className="text-sm sm:text-base font-extrabold tracking-tight text-[var(--text-primary)] truncate">
-                  {exam === 'ssc_cgl' && stage === 'tier_1'
-                    ? 'SSC CGL Tier 1 · Maths Question Types'
-                    : isSscMathsHeader
-                    ? 'SSC CGL Tier 2 · Maths Question Types'
+                  {isSscHeader
+                    ? `SSC CGL ${stage === 'tier_1' ? 'Tier 1' : 'Tier 2'} · ${
+                        isEnglishContext
+                          ? 'English Question Types'
+                          : isMathsContext
+                          ? 'Maths Question Types'
+                          : isGaContext
+                          ? 'General Awareness Question Types'
+                          : isComputerContext
+                          ? 'Computer Knowledge Question Types'
+                          : 'Question Types by Topic'
+                      }`
                     : `${selectedExamLabel} · ${selectedStageLabel}`}
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)] truncate tabular-nums">
-                  {moduleTabs.length} Modules · {scopedTopics.length} Topics ·{' '}
+                  {moduleCount} Modules · {subjectScopedTopics.length} Topics ·{' '}
                   <strong className="text-[var(--sage)]">{doneCount}/{totalCount}</strong> Subtypes Completed ({progressPct}%)
                 </p>
               </div>
@@ -526,7 +620,7 @@ export default function SyllabusTray({
                 onClick={() => setFilterMode('all')}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-smooth cursor-pointer ${
                   filterMode === 'all'
-                    ? 'bg-[var(--sage)] text-white shadow-xs'
+                    ? 'bg-[var(--sage)] text-white shadow-sm'
                     : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -574,36 +668,32 @@ export default function SyllabusTray({
             </div>
           </div>
 
-          {/* Horizontal Quick Module Tabs */}
-          {moduleTabs.length > 0 && (
+          {/* Subject Selector Only (no All Subjects / duplicate module strip) */}
+          {subjectTabs.length > 0 && (
             <div className="px-4 sm:px-6 pb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <button
-                type="button"
-                onClick={() => selectModule('all')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-smooth cursor-pointer flex-shrink-0 ${
-                  selectedModule === 'all'
-                    ? 'bg-[var(--text-primary)] text-[var(--surface)]'
-                    : 'bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--sage)]'
-                }`}
-              >
-                All Modules ({scopedTopics.length})
-              </button>
-              {moduleTabs.map(mod => {
-                const active = selectedModule === mod.name;
+              {subjectTabs.map(subj => {
+                const active = effectiveSubject === subj.name;
                 return (
                   <button
-                    key={mod.name}
+                    key={subj.name}
                     type="button"
-                    onClick={() => selectModule(mod.name)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-smooth cursor-pointer flex-shrink-0 inline-flex items-center gap-1.5 tabular-nums ${
+                    onClick={() => {
+                      setSelectedSubject(subj.name);
+                      setSearchQuery('');
+                      setFilterMode('all');
+                      if (detailPaneRef.current) {
+                        detailPaneRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition-smooth cursor-pointer flex-shrink-0 inline-flex items-center gap-2 tabular-nums ${
                       active
-                        ? 'bg-[var(--sage)] text-white shadow-xs'
+                        ? 'bg-[var(--sage)] text-white shadow-sm'
                         : 'bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--sage)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    <span>{mod.name}</span>
-                    <span className={`text-[10px] ${active ? 'text-white/80' : 'text-[var(--text-tertiary)]'}`}>
-                      {mod.doneCount}/{mod.subtypesCount}
+                    <span>{subj.name}</span>
+                    <span className={`text-[10.5px] font-mono ${active ? 'text-white/85' : 'text-[var(--text-tertiary)]'}`}>
+                      {subj.doneCount}/{subj.subtypesCount}
                     </span>
                   </button>
                 );
@@ -620,7 +710,7 @@ export default function SyllabusTray({
           </div>
         </header>
 
-        {/* BODY: DUAL-PANE MASTER-DETAIL WORKSPACE */}
+        {/* BODY: DUAL-PANE MASTER-DETAIL */}
         {scopedTopics.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
             <span className="w-12 h-12 rounded-2xl bg-[var(--sage-soft)] text-[var(--sage)] border border-[var(--sage-border)] flex items-center justify-center mb-3">
@@ -630,7 +720,7 @@ export default function SyllabusTray({
               No syllabus items for {selectedExamLabel} ({selectedStageLabel})
             </h3>
             <p className="text-xs text-[var(--text-secondary)] max-w-sm">
-              Your tray contains the 6-module, 32-topic SSC CGL Tier 2 Maths syllabus. Select SSC CGL · Tier 2 (or All Tiers) in the top bar to browse it.
+              Your tray contains the SSC CGL Maths (32 topics · 265 subtypes), English (23 topics · 152 subtypes), General Awareness (12 topics · 84 subtypes) &amp; Computer Knowledge (12 topics · 65 subtypes) syllabus. Select SSC CGL · Tier 2 (or All Tiers) in the top bar to browse it.
             </p>
           </div>
         ) : filteredTopics.length === 0 ? (
@@ -646,7 +736,6 @@ export default function SyllabusTray({
               onClick={() => {
                 setSearchQuery('');
                 setFilterMode('all');
-                setSelectedModule('all');
               }}
               className="px-3 py-1.5 rounded-xl bg-[var(--sage)] text-white text-xs font-bold cursor-pointer hover:opacity-95"
             >
@@ -701,7 +790,7 @@ export default function SyllabusTray({
                   onClick={() => setViewMode('focus')}
                   className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-smooth cursor-pointer ${
                     viewMode === 'focus'
-                      ? 'bg-[var(--surface)] text-[var(--sage)] shadow-2xs border border-[var(--border)]'
+                      ? 'bg-[var(--surface)] text-[var(--sage)] shadow-sm border border-[var(--border)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -712,7 +801,7 @@ export default function SyllabusTray({
                   onClick={() => setViewMode('stream')}
                   className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-smooth cursor-pointer tabular-nums ${
                     viewMode === 'stream'
-                      ? 'bg-[var(--surface)] text-[var(--sage)] shadow-2xs border border-[var(--border)]'
+                      ? 'bg-[var(--surface)] text-[var(--sage)] shadow-sm border border-[var(--border)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -745,7 +834,7 @@ export default function SyllabusTray({
                             onClick={() => selectTopic(t.id)}
                             className={`w-full px-2.5 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-smooth cursor-pointer ${
                               isSelected
-                                ? 'bg-[var(--surface)] border border-[var(--sage-border)] text-[var(--sage)] font-bold shadow-2xs'
+                                ? 'bg-[var(--surface)] border border-[var(--sage-border)] text-[var(--sage)] font-bold shadow-sm'
                                 : 'border border-transparent text-[var(--text-primary)] hover:bg-[var(--surface)]/70'
                             }`}
                           >
@@ -778,12 +867,57 @@ export default function SyllabusTray({
 
             {/* RIGHT READING & CHECKLIST PANE */}
             <div ref={detailPaneRef} className="flex-1 min-h-0 overflow-y-auto bg-[var(--surface)] p-4 sm:p-6">
-              {/* Compact Tier-2 Strategy Reference Line */}
-              <div className="mb-4 px-3.5 py-2 rounded-xl bg-[var(--surface-raised-soft)] border border-[var(--border-subtle)] text-[11.5px] text-[var(--text-secondary)] leading-snug">
-                <strong className="text-[var(--text-primary)]">30 Qs in 30 min · -1 wrong:</strong>{' '}
-                solve <span className="font-semibold text-[var(--tag-easy-ink)]">EASY</span> first, attempt{' '}
-                <span className="font-semibold text-[var(--tag-hard-ink)]">HARD</span> last, and re-read wording on{' '}
-                <span className="font-semibold text-[var(--tag-trap-ink)]">TRAP</span> types before marking.
+              {/* Compact Strategy Reference Line */}
+              <div className="mb-4 px-3.5 py-2 rounded-xl bg-[var(--surface-raised-soft)] border border-[var(--border-subtle)] text-[11.5px] text-[var(--text-secondary)] leading-snug space-y-1">
+                {isSscHeader && stage !== 'tier_1' && isEnglishContext ? (
+                  <>
+                    <div>
+                      <strong className="text-[var(--text-primary)]">
+                        Tier 2 English · 45 Qs · 135 marks in 40 min (-1 wrong):
+                      </strong>{' '}
+                      do quick vocabulary &amp; grammar first, then passages &amp; cloze test, leave para jumbles for last.
+                    </div>
+                    <div className="text-[11px] text-[var(--text-tertiary)]">
+                      <span className="font-semibold text-[var(--tag-easy-ink)]">EASY</span> (&lt;30s) ·{' '}
+                      <span className="font-semibold text-[var(--tag-hard-ink)]">HARD</span> (close reading / rare word) ·{' '}
+                      <span className="font-semibold text-[var(--tag-trap-ink)]">TRAP</span> (common slip) ·{' '}
+                      <span className="font-semibold text-[var(--text-primary)]">CONCEPT</span> (grammar rule)
+                    </div>
+                  </>
+                ) : isSscHeader && isComputerContext ? (
+                  <>
+                    <div>
+                      <strong className="text-[var(--text-primary)]">
+                        Computer Knowledge · 20 Qs · 60 marks in 15 min (~45s each · Qualifying):
+                      </strong>{' '}
+                      does not count toward merit, but you must clear the qualifying cut-off.
+                    </div>
+                    <div className="text-[11px] text-[var(--text-tertiary)]">
+                      Most reliable marks: MS Office shortcuts, abbreviations, Windows basics, internet/email terms &amp; cybersecurity; revise memory units, SQL categories &amp; network devices.
+                    </div>
+                  </>
+                ) : isSscHeader && isGaContext ? (
+                  <>
+                    <div>
+                      <strong className="text-[var(--text-primary)]">
+                        General Awareness · 25 Qs in 20 min (~48s each):
+                      </strong>{' '}
+                      mostly recall questions. Prioritize Science, History, Polity &amp; last 6–8 months of Current Affairs.
+                    </div>
+                    <div className="text-[11px] text-[var(--text-tertiary)]">
+                      Re-check 2026 Current Affairs items before the exam for late events or updates.
+                    </div>
+                  </>
+                ) : (
+                  <div>
+                    <strong className="text-[var(--text-primary)]">
+                      {isSscHeader && stage !== 'tier_1' && isMathsContext ? '30 Qs in 30 min · -1 wrong:' : 'Target Execution:'}
+                    </strong>{' '}
+                    solve <span className="font-semibold text-[var(--tag-easy-ink)]">EASY</span> first, attempt{' '}
+                    <span className="font-semibold text-[var(--tag-hard-ink)]">HARD</span> last, and re-read wording on{' '}
+                    <span className="font-semibold text-[var(--tag-trap-ink)]">TRAP</span> types before marking.
+                  </div>
+                )}
               </div>
 
               {viewMode === 'focus' && activeTopic ? (
@@ -791,13 +925,9 @@ export default function SyllabusTray({
                   {/* Focused Topic Header */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
                     <div className="min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedModule(activeTopic.subjectName)}
-                        className="text-[11px] font-bold text-[var(--sage)] hover:underline cursor-pointer"
-                      >
+                      <span className="text-[11px] font-bold text-[var(--sage)] block">
                         {activeTopic.subjectName}
-                      </button>
+                      </span>
                       <div className="flex items-center gap-2.5 mt-0.5 flex-wrap">
                         <h3 className="text-lg sm:text-xl font-extrabold tracking-tight text-[var(--text-primary)]">
                           {activeTopic.topicName}
@@ -806,18 +936,23 @@ export default function SyllabusTray({
                           {activeTopic.problemTypes.filter(isProbDone).length}/{activeTopic.problemTypes.length} Done
                         </span>
                       </div>
+                      {activeTopic.sourceReason && (
+                        <p className="text-xs text-[var(--text-secondary)] mt-1 leading-snug">
+                          {activeTopic.sourceReason}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-wrap flex-shrink-0">
                       <a
                         href={getUnmockedTestUrl(
-                          exam !== 'all' ? exam : activeTopic.examCategory,
+                          resolveTopicMockExam(activeTopic),
                           activeTopic.topicName,
                           undefined,
-                          stage,
+                          resolveTopicMockStage(activeTopic),
                           activeTopic.subjectName
                         )}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--sage)] text-white text-xs font-bold hover:opacity-95 transition-smooth shadow-2xs"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--sage)] text-white text-xs font-bold hover:opacity-95 transition-smooth shadow-sm"
                       >
                         <span>Topic Mock</span>
                         <IconExternal size={11} />
@@ -836,7 +971,7 @@ export default function SyllabusTray({
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--surface-raised)] border border-[var(--border)] text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] transition-smooth cursor-pointer"
                       >
                         <IconPlus size={12} />
-                        <span>Agenda</span>
+                        <span>Add Note</span>
                       </button>
                     </div>
                   </div>
@@ -868,7 +1003,13 @@ export default function SyllabusTray({
                           {group.moduleName}
                         </h3>
                         <a
-                          href={getUnmockedTestUrl(exam, undefined, undefined, stage, group.moduleName)}
+                          href={getUnmockedTestUrl(
+                            resolveTopicMockExam(group.topics[0]),
+                            undefined,
+                            undefined,
+                            resolveTopicMockStage(group.topics[0]),
+                            group.moduleName
+                          )}
                           className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--sage)] hover:underline"
                         >
                           <span>Module Mock</span>
@@ -934,7 +1075,13 @@ export default function SyllabusTray({
           )}
 
           <a
-            href={getUnmockedTestUrl(exam, activeTopic?.topicName, undefined, stage, activeTopic?.subjectName)}
+            href={getUnmockedTestUrl(
+              resolveTopicMockExam(activeTopic),
+              activeTopic?.topicName,
+              undefined,
+              resolveTopicMockStage(activeTopic),
+              activeTopic?.subjectName
+            )}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--sage)] text-white text-xs font-bold hover:opacity-95 transition-smooth shadow-sm flex-shrink-0"
           >
             <span>Open UnMocked Pro</span>
