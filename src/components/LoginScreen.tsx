@@ -173,7 +173,7 @@ export default function LoginScreen({ onAuthSuccess }: LoginScreenProps) {
     <div className="flex-1 flex flex-col justify-center px-4 sm:px-6 lg:px-8 py-6 max-w-5xl mx-auto w-full">
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5 lg:gap-8 items-stretch">
         {/* LEFT BRAND / OVERVIEW COLUMN */}
-        <div className="md:col-span-6 flex flex-col justify-between rounded-3xl bg-[var(--surface-glass)] backdrop-blur-[4px] border border-[var(--border)] p-6 lg:p-9 shadow-sm">
+        <div className="md:col-span-6 flex flex-col justify-center rounded-3xl bg-[var(--surface-glass)] backdrop-blur-[4px] border border-[var(--border)] p-6 lg:p-9 shadow-sm">
           <div>
             <div className="mb-7">
               <NudgeLogo size={42} showWordmark subtitle="Study Activation · Layer 1" />
@@ -223,11 +223,6 @@ export default function LoginScreen({ onAuthSuccess }: LoginScreenProps) {
                 </div>
               </div>
             </div>
-          </div>
-
-          <div className="pt-5 mt-6 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--text-tertiary)]">
-            <span>Shared SQLite Auth (`unmocked.db`)</span>
-            <span>Email OTP Recovery Ready</span>
           </div>
         </div>
 
