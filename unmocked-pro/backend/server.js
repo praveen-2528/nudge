@@ -24,6 +24,7 @@ const multer = require('multer');
 const cron = require('node-cron');
 const { registerNudgeRoutes } = require('./nudgeRoutes');
 const { syncDailyEmailsOnce } = require('./dailyMailCore');
+const { resolveConfiguredSheetUrl, syncGoogleSheetOnce } = require('./googleSheetSync');
 
 const SESSION_COOKIE_NAME = 'nudge_session';
 const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 30;
@@ -2058,64 +2059,70 @@ const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`Backend server running on port ${PORT}`);
 
-  // Integrated Nudge Daily Brief IMAP Worker (single-process mode)
-  const imapUser = process.env.IMAP_USER || '';
-  const imapPass = process.env.IMAP_PASS || '';
-  if (
-    process.env.DISABLE_NUDGE_IMAP_SYNC !== 'true' &&
-    imapUser &&
-    imapPass &&
-    !imapUser.includes('your-') &&
-    !imapPass.includes('your-')
-  ) {
-    let imapSyncing = false;
-    const runNudgeImap = async (trigger) => {
-      if (imapSyncing) return;
-      imapSyncing = true;
-      try {
-        await db.waitReady();
-        const res = await syncDailyEmailsOnce(
+  // Integrated Daily Brief & Current Affairs Sync Worker (Google Worksheet primary; Email IMAP opt-in only)
+  let dailySyncRunning = false;
+  const runDailyBriefSync = async (trigger) => {
+    if (dailySyncRunning) return;
+    dailySyncRunning = true;
+    try {
+      await db.waitReady();
+      const configuredSheetUrl = await resolveConfiguredSheetUrl(db.qGet);
+      if (configuredSheetUrl) {
+        const sheetRes = await syncGoogleSheetOnce(
+          { dbRun: db.qRun, dbAll: db.qAll, dbGet: db.qGet },
+          { sheetUrl: configuredSheetUrl }
+        );
+        console.log(`[NudgeSheetSync] (${trigger})`, JSON.stringify(sheetRes));
+      } else if (
+        process.env.ENABLE_IMAP_DAILY_SYNC === 'true' &&
+        process.env.DISABLE_NUDGE_IMAP_SYNC !== 'true' &&
+        process.env.IMAP_USER &&
+        process.env.IMAP_PASS &&
+        !process.env.IMAP_USER.includes('your-') &&
+        !process.env.IMAP_PASS.includes('your-')
+      ) {
+        const mailRes = await syncDailyEmailsOnce(
           { dbRun: db.qRun, dbAll: db.qAll },
           { lookbackDays: Number(process.env.IMAP_LOOKBACK_DAYS || '2') }
         );
-        console.log(`[NudgeIMAP] (${trigger})`, JSON.stringify(res));
-      } catch (err) {
-        console.error(`[NudgeIMAP] (${trigger}) Sync failed:`, err?.message || err);
-      } finally {
-        imapSyncing = false;
-      }
-    };
-
-    runNudgeImap('startup');
-    const rawCronConfig = process.env.IMAP_CRON || '0 6,7 * * *; */30 * * * *';
-    const imapTimezone = (process.env.IMAP_TZ || 'Asia/Kolkata').trim();
-    const cronExprs = [...new Set(rawCronConfig.split(';').map((s) => s.trim()).filter(Boolean))];
-    let scheduledCount = 0;
-
-    for (const cronExpr of cronExprs) {
-      if (cron.validate(cronExpr)) {
-        try {
-          cron.schedule(cronExpr, () => runNudgeImap(`cron:${cronExpr}`), {
-            timezone: imapTimezone,
-          });
-          scheduledCount += 1;
-        } catch (err) {
-          console.warn(`[NudgeIMAP] Invalid IMAP_TZ "${imapTimezone}", falling back to host timezone:`, err?.message || err);
-          cron.schedule(cronExpr, () => runNudgeImap(`cron:${cronExpr}`));
-          scheduledCount += 1;
-        }
+        console.log(`[NudgeIMAP] (${trigger})`, JSON.stringify(mailRes));
       } else {
-        console.warn(`[NudgeIMAP] Ignoring invalid cron expression: "${cronExpr}"`);
+        console.log('[NudgeDailySync] Skipped startup sync (set GOOGLE_SHEET_URL in .env or /admin -> Daily Sheet).');
       }
+    } catch (err) {
+      console.error(`[NudgeDailySync] (${trigger}) Sync failed:`, err?.message || err);
+    } finally {
+      dailySyncRunning = false;
     }
+  };
 
-    if (scheduledCount === 0) {
-      setInterval(() => runNudgeImap('interval'), 30 * 60 * 1000).unref();
+  runDailyBriefSync('startup');
+  const rawCronConfig = process.env.DAILY_SYNC_CRON || process.env.IMAP_CRON || '0 6,7 * * *; */30 * * * *';
+  const syncTimezone = (process.env.DAILY_SYNC_TZ || process.env.IMAP_TZ || 'Asia/Kolkata').trim();
+  const cronExprs = [...new Set(rawCronConfig.split(';').map((s) => s.trim()).filter(Boolean))];
+  let scheduledCount = 0;
+
+  for (const cronExpr of cronExprs) {
+    if (cron.validate(cronExpr)) {
+      try {
+        cron.schedule(cronExpr, () => runDailyBriefSync(`cron:${cronExpr}`), {
+          timezone: syncTimezone,
+        });
+        scheduledCount += 1;
+      } catch (err) {
+        console.warn(`[NudgeDailySync] Invalid timezone "${syncTimezone}", falling back to host timezone:`, err?.message || err);
+        cron.schedule(cronExpr, () => runDailyBriefSync(`cron:${cronExpr}`));
+        scheduledCount += 1;
+      }
     } else {
-      console.log(`[NudgeIMAP] Scheduled [${cronExprs.join('; ')}] (timezone: ${imapTimezone})`);
+      console.warn(`[NudgeDailySync] Ignoring invalid cron expression: "${cronExpr}"`);
     }
+  }
+
+  if (scheduledCount === 0) {
+    setInterval(() => runDailyBriefSync('interval'), 30 * 60 * 1000).unref();
   } else {
-    console.log('[NudgeIMAP] Skipped (IMAP_USER/IMAP_PASS unset or disabled via DISABLE_NUDGE_IMAP_SYNC).');
+    console.log(`[NudgeDailySync] Scheduled [${cronExprs.join('; ')}] (timezone: ${syncTimezone})`);
   }
 
   if (process.env.ENABLE_LEGACY_EMAIL_SYNC === 'true' && process.env.DISABLE_UNMOCKED_EMAIL_SYNC !== 'true') {

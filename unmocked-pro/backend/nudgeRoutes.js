@@ -9,6 +9,12 @@ const {
   saveDailyPackToDb,
   syncDailyEmailsOnce,
 } = require('./dailyMailCore');
+const {
+  SHEET_SETTINGS_KEY,
+  buildGoogleSheetCsvUrl,
+  resolveConfiguredSheetUrl,
+  syncGoogleSheetOnce,
+} = require('./googleSheetSync');
 const { sendPasswordResetOtpEmail } = require('./nudgeMailer');
 
 const VALID_EXAMS = new Set(['all', 'ssc_cgl', 'banking', 'gate', 'semester']);
@@ -948,6 +954,21 @@ function registerNudgeRoutes(app, deps) {
         return res.json({ ok: true, imported: 1, pack });
       }
 
+      const sheetUrlOverride =
+        (hasValidSecret || user?.is_admin) && body.sheetUrl ? String(body.sheetUrl).trim() : undefined;
+
+      const sheetSyncRes = await syncGoogleSheetOnce(
+        { dbRun: db.qRun, dbAll: db.qAll, dbGet: db.qGet },
+        {
+          sheetUrl: sheetUrlOverride,
+          lookbackDays: body.lookbackDays !== undefined ? Number(body.lookbackDays) : undefined,
+        }
+      );
+
+      if (!sheetSyncRes.skipped || sheetUrlOverride || process.env.ENABLE_IMAP_DAILY_SYNC !== 'true') {
+        return res.json(sheetSyncRes);
+      }
+
       const syncRes = await syncDailyEmailsOnce({ dbRun: db.qRun, dbAll: db.qAll }, {
         lookbackDays: Number(body.lookbackDays || 2),
       });
@@ -955,9 +976,110 @@ function registerNudgeRoutes(app, deps) {
     } catch (err) {
       console.error('[Nudge DailySync POST Error]:', err);
       res.status(500).json({
-        error: 'Failed to sync daily email.',
+        error: 'Failed to sync daily briefs.',
         detail: err?.message || String(err),
       });
+    }
+  });
+
+  // --- Admin Daily Google Sheet Settings & Sync ---
+
+  async function loadRecentPacksSummary() {
+    const rows = await db.qAll(
+      'SELECT pack_date, exam_category, exam_name, main_topic, warmup_questions_json, current_affairs_json, source_sender, created_at FROM nudge_daily_packs ORDER BY pack_date DESC, id DESC LIMIT 12'
+    );
+    return rows.map((r) => ({
+      packDate: r.pack_date,
+      examCategory: r.exam_category,
+      examName: r.exam_name,
+      mainTopic: r.main_topic,
+      warmupCount: safeJsonParse(r.warmup_questions_json, []).length,
+      currentAffairsCount: safeJsonParse(r.current_affairs_json, []).length,
+      source: r.source_sender || 'sync',
+      updatedAt: r.created_at,
+    }));
+  }
+
+  app.get('/api/admin/daily-sheet', async (req, res) => {
+    try {
+      const user = await getCurrentNudgeUser(req);
+      if (!user) return res.status(401).json({ error: 'Unauthorized' });
+      if (!user.is_admin) return res.status(403).json({ error: 'Admin access required.' });
+
+      const savedRow = await db
+        .qGet('SELECT value FROM global_settings WHERE key = ?', [SHEET_SETTINGS_KEY])
+        .catch(() => null);
+      const savedSheetUrl = String(savedRow?.value || '').trim();
+      const envSheetUrl = String(process.env.GOOGLE_SHEET_URL || '').trim();
+      const sheetUrl = savedSheetUrl || envSheetUrl;
+      const recentPacks = await loadRecentPacksSummary();
+
+      res.json({
+        sheetUrl,
+        savedSheetUrl,
+        envSheetUrl,
+        recentPacks,
+      });
+    } catch (err) {
+      console.error('[Admin DailySheet GET Error]:', err);
+      res.status(500).json({ error: 'Failed to load daily Google Sheet settings.' });
+    }
+  });
+
+  app.post('/api/admin/daily-sheet', async (req, res) => {
+    try {
+      const user = await getCurrentNudgeUser(req);
+      if (!user) return res.status(401).json({ error: 'Unauthorized' });
+      if (!user.is_admin) return res.status(403).json({ error: 'Admin access required.' });
+
+      const rawInput = req.body?.sheetUrl;
+      const hasInputField = rawInput !== undefined;
+      const cleanedInput = hasInputField ? String(rawInput || '').trim() : null;
+
+      if (hasInputField) {
+        if (cleanedInput === '') {
+          await db.qRun('DELETE FROM global_settings WHERE key = ?', [SHEET_SETTINGS_KEY]);
+          const fallbackUrl = await resolveConfiguredSheetUrl(db.qGet);
+          const recentPacks = await loadRecentPacksSummary();
+          return res.json({
+            ok: true,
+            cleared: true,
+            sheetUrl: fallbackUrl,
+            imported: 0,
+            rowsScanned: 0,
+            dates: [],
+            recentPacks,
+          });
+        }
+
+        // Validate URL format before saving
+        buildGoogleSheetCsvUrl(cleanedInput);
+        await db.qRun(
+          `INSERT INTO global_settings (key, value) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+          [SHEET_SETTINGS_KEY, cleanedInput]
+        );
+      }
+
+      const activeUrl = cleanedInput || (await resolveConfiguredSheetUrl(db.qGet));
+      const syncRes = await syncGoogleSheetOnce(
+        { dbRun: db.qRun, dbAll: db.qAll, dbGet: db.qGet },
+        { sheetUrl: activeUrl }
+      );
+      const recentPacks = await loadRecentPacksSummary();
+
+      res.json({
+        ...syncRes,
+        sheetUrl: activeUrl,
+        recentPacks,
+      });
+    } catch (err) {
+      console.error('[Admin DailySheet POST Error]:', err);
+      const msg = err?.message || 'Failed to sync Google Sheet.';
+      const status = /Invalid Google Sheet|must use https|not public|HTML\/login|required/i.test(msg)
+        ? 400
+        : 500;
+      res.status(status).json({ error: msg });
     }
   });
 

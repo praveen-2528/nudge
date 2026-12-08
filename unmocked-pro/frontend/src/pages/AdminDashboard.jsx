@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Settings, Users, Key, Plus, Trash2, Edit3, X } from 'lucide-react';
+import { Settings, Users, Key, Plus, Trash2, Edit3, X, RefreshCw, FileSpreadsheet } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import useAuthStore from '../store/useAuthStore';
 import RoomReview from '../components/RoomReview';
@@ -15,6 +15,11 @@ export default function AdminDashboard() {
   const [historyRooms, setHistoryRooms] = useState([]);
   const [viewingRoomId, setViewingRoomId] = useState(null);
   const [tests, setTests] = useState([]);
+  const [sheetUrl, setSheetUrl] = useState('');
+  const [envSheetUrl, setEnvSheetUrl] = useState('');
+  const [recentPacks, setRecentPacks] = useState([]);
+  const [sheetSyncing, setSheetSyncing] = useState(false);
+  const [sheetNotice, setSheetNotice] = useState(null);
 
   
   const defaultBpForm = { id: null, exam_id: '', exam_name: '', total_duration: 60, options_count: 4, has_sectional_timing: false, sections: [] };
@@ -127,6 +132,48 @@ export default function AdminDashboard() {
     } catch (err) { console.error(err); }
   };
 
+  const fetchDailySheet = async () => {
+    try {
+      const res = await adminFetch('/api/admin/daily-sheet');
+      if (res.ok) {
+        const data = await res.json();
+        setSheetUrl(data.sheetUrl || '');
+        setEnvSheetUrl(data.envSheetUrl || '');
+        setRecentPacks(data.recentPacks || []);
+      }
+    } catch (err) { console.error(err); }
+  };
+
+  const handleSaveAndSyncSheet = async (e) => {
+    e?.preventDefault();
+    setSheetSyncing(true);
+    setSheetNotice(null);
+    try {
+      const res = await adminFetch('/api/admin/daily-sheet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sheetUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setSheetNotice({ ok: false, text: data.error || 'Failed to sync Google Sheet.' });
+      } else {
+        setRecentPacks(data.recentPacks || []);
+        const datesText = Array.isArray(data.dates) && data.dates.length > 0 ? ` (${data.dates.join(', ')})` : '';
+        setSheetNotice({
+          ok: true,
+          text: data.cleared
+            ? 'Cleared Admin override URL; using GOOGLE_SHEET_URL from .env if set.'
+            : `Scanned ${data.rowsScanned ?? 0} row(s), synced ${data.imported ?? 0} daily brief(s)${datesText}.`,
+        });
+      }
+    } catch (err) {
+      setSheetNotice({ ok: false, text: err?.message || 'Failed to sync Google Sheet.' });
+    } finally {
+      setSheetSyncing(false);
+    }
+  };
+
   const handleTabChange = (tab) => {
     setActiveTab(tab);
     if (tab === 'users') fetchUsers();
@@ -135,6 +182,7 @@ export default function AdminDashboard() {
     else if (tab === 'rooms') fetchRooms();
     else if (tab === 'tests') fetchTests();
     else if (tab === 'history-rooms') fetchHistoryRooms();
+    else if (tab === 'daily-sheet') fetchDailySheet();
   };
 
   // Blueprint Form Logic
@@ -250,6 +298,9 @@ export default function AdminDashboard() {
           </button>
           <button className={`btn ${activeTab === 'history-rooms' ? 'btn-primary' : 'btn-glass'}`} onClick={() => handleTabChange('history-rooms')}>
             <Users size={18} /> Room Review
+          </button>
+          <button className={`btn ${activeTab === 'daily-sheet' ? 'btn-primary' : 'btn-glass'}`} onClick={() => handleTabChange('daily-sheet')}>
+            <FileSpreadsheet size={18} /> Daily Sheet
           </button>
           <button className={`btn ${activeTab === 'system' ? 'btn-primary' : 'btn-glass'}`} onClick={() => handleTabChange('system')}>
             <Settings size={18} /> System Info
@@ -477,6 +528,101 @@ export default function AdminDashboard() {
                 </div>
               ))}
               {historyRooms.length === 0 && <p style={{ color: 'var(--text-secondary)' }}>No historical rooms found.</p>}
+            </div>
+          </div>
+        )}
+
+        {/* Daily Google Sheet Sync */}
+        {!viewingRoomId && activeTab === 'daily-sheet' && (
+          <div className="animate-fade-in glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <h2 className="geist-pixel" style={{ fontSize: '1.5rem', marginBottom: '4px' }}>Daily Current Affairs &amp; Briefs (Google Sheet)</h2>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                  Auto-syncs on server startup, at 6:00 AM &amp; 7:00 AM IST, and every 30 minutes.
+                </p>
+              </div>
+              <button type="button" className="btn btn-glass" onClick={fetchDailySheet}>
+                <RefreshCw size={16} /> Refresh List
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAndSyncSheet} style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              <div style={{ flex: 1, minWidth: '280px' }}>
+                <label className="input-label">Google Sheet URL (Share: Anyone with the link -&gt; Viewer)</label>
+                <input
+                  type="url"
+                  className="input-field"
+                  placeholder="https://docs.google.com/spreadsheets/d/.../edit?gid=0#gid=0"
+                  value={sheetUrl}
+                  onChange={(e) => setSheetUrl(e.target.value)}
+                />
+                {envSheetUrl && (
+                  <p style={{ marginTop: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    Fallback <code>GOOGLE_SHEET_URL</code> from <code>.env</code> is also configured.
+                  </p>
+                )}
+              </div>
+              <button type="submit" className="btn btn-primary" disabled={sheetSyncing}>
+                <RefreshCw size={16} /> {sheetSyncing ? 'Syncing...' : 'Save & Sync Now'}
+              </button>
+            </form>
+
+            {sheetNotice && (
+              <div
+                style={{
+                  padding: '12px 16px',
+                  borderRadius: '10px',
+                  border: `1px solid ${sheetNotice.ok ? 'var(--sage-border)' : 'var(--tomato-border)'}`,
+                  background: sheetNotice.ok ? 'var(--sage-soft)' : 'var(--tomato-muted)',
+                  color: sheetNotice.ok ? 'var(--sage)' : 'var(--tomato)',
+                  fontSize: '0.9rem',
+                  fontWeight: 600,
+                }}
+              >
+                {sheetNotice.text}
+              </div>
+            )}
+
+            <div style={{ padding: '14px 16px', borderRadius: '12px', background: 'var(--surface-raised)', border: '1px solid var(--border)', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+              <strong style={{ color: 'var(--text-primary)' }}>Worksheet Column Format:</strong> Put <code>date</code> in Column A (e.g. <code>2026-12-08</code>) and <code>json</code> in Column B (paste the daily Current Affairs / Cold Start JSON object per row). Use <em>Share -&gt; Anyone with the link (Viewer)</em> on Google Sheets.
+            </div>
+
+            <div>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '12px' }}>Synced Daily Packs</h3>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-secondary)' }}>
+                      <th style={{ padding: '10px' }}>Date</th>
+                      <th style={{ padding: '10px' }}>Exam</th>
+                      <th style={{ padding: '10px' }}>Main Topic</th>
+                      <th style={{ padding: '10px' }}>Current Affairs</th>
+                      <th style={{ padding: '10px' }}>Warm-up Qs</th>
+                      <th style={{ padding: '10px' }}>Source</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentPacks.map((p, idx) => (
+                      <tr key={`${p.packDate}-${p.examCategory}-${idx}`} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                        <td style={{ padding: '10px', fontWeight: 700 }}>{p.packDate}</td>
+                        <td style={{ padding: '10px' }}>{p.examName}</td>
+                        <td style={{ padding: '10px', color: 'var(--text-secondary)' }}>{p.mainTopic}</td>
+                        <td style={{ padding: '10px' }}>{p.currentAffairsCount} briefs</td>
+                        <td style={{ padding: '10px' }}>{p.warmupCount} Qs</td>
+                        <td style={{ padding: '10px', color: 'var(--text-secondary)' }}>{p.source}</td>
+                      </tr>
+                    ))}
+                    {recentPacks.length === 0 && (
+                      <tr>
+                        <td colSpan="6" style={{ padding: '16px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                          No daily briefs synced yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}

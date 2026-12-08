@@ -13,7 +13,7 @@ Browser (Port 80/443 via optional Nginx, or directly on Port 3000)
         ├── `/api/nudge/*`   (Nudge auth, bootstrap, notes, syllabus, daily sync, Email OTP)
         ├── `/api/*`         (UnMocked blueprints, results, admin, study rooms, chess)
         ├── `/socket.io/*`   (Real-time rooms, chess, chat)
-        └── Built-in Cron    (Polls Gmail IMAP every 30 min -> `nudge_daily_packs` + `daily_updates`)
+        └── Built-in Cron    (Reads Google Worksheet daily at 6 AM / 7 AM IST & every 30 min -> `nudge_daily_packs` + `daily_updates`)
 ```
 
 ---
@@ -43,10 +43,11 @@ DATABASE_PATH=/home/ubuntu/nudge/data/unmocked.db
 NUDGE_AUTH_SECRET=<run: openssl rand -hex 32>
 DB_UPLOAD_TOKEN=
 COOKIE_SECURE=false        # set true once HTTPS / Certbot is enabled
-IMAP_USER=your-gmail@gmail.com
-IMAP_PASS=xxxx-xxxx-xxxx-xxxx
-IMAP_CRON=0 6,7 * * *; */30 * * * *
-IMAP_TZ=Asia/Kolkata
+GOOGLE_SHEET_URL=https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit?gid=0#gid=0
+DAILY_SYNC_CRON=0 6,7 * * *; */30 * * * *
+DAILY_SYNC_TZ=Asia/Kolkata
+SMTP_USER=your-gmail@gmail.com
+SMTP_PASS=xxxx-xxxx-xxxx-xxxx
 ```
 
 ---

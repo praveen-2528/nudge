@@ -600,6 +600,13 @@ function createConnection() {
         `);
 
         conn.run(`
+          CREATE TABLE IF NOT EXISTS global_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+          )
+        `);
+
+        conn.run(`
           CREATE TABLE IF NOT EXISTS daily_updates (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             date TEXT NOT NULL,
