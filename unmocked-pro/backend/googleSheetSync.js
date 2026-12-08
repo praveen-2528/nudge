@@ -20,7 +20,7 @@ function normalizeSheetDate(raw) {
   return '';
 }
 
-function buildGoogleSheetCsvUrl(rawUrl) {
+function buildGoogleSheetCsvUrls(rawUrl) {
   const input = String(rawUrl || '').trim();
   if (!input) {
     throw new Error('Google Sheet URL is required.');
@@ -43,11 +43,11 @@ function buildGoogleSheetCsvUrl(rawUrl) {
 
   // Already a direct CSV export / published CSV URL
   if (
-    parsed.pathname.endsWith('/export') && parsed.searchParams.get('format') === 'csv' ||
+    (parsed.pathname.endsWith('/export') && parsed.searchParams.get('format') === 'csv') ||
     parsed.searchParams.get('output') === 'csv' ||
     parsed.searchParams.get('tqx') === 'out:csv'
   ) {
-    return parsed.toString();
+    return [parsed.toString()];
   }
 
   const sheetIdMatch = parsed.pathname.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
@@ -55,15 +55,33 @@ function buildGoogleSheetCsvUrl(rawUrl) {
     const sheetId = sheetIdMatch[1];
     const sheetName = parsed.searchParams.get('sheet');
     if (sheetName) {
-      return `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}`;
+      return [
+        `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}`,
+      ];
     }
+
     const gidFromQuery = parsed.searchParams.get('gid');
     const gidFromHash = (parsed.hash || '').match(/gid=(\d+)/)?.[1];
-    const gid = gidFromQuery || gidFromHash || '0';
-    return `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
+    const gid = gidFromQuery || gidFromHash || '';
+    const isDriveBackedExcel =
+      parsed.searchParams.get('rtpof') === 'true' || parsed.searchParams.get('sd') === 'true';
+
+    const candidates = [];
+    if (gid && !isDriveBackedExcel) {
+      candidates.push(`https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`);
+    }
+    candidates.push(`https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv`);
+    candidates.push(
+      `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv${gid ? `&gid=${gid}` : ''}`
+    );
+    return [...new Set(candidates)];
   }
 
-  return parsed.toString();
+  return [parsed.toString()];
+}
+
+function buildGoogleSheetCsvUrl(rawUrl) {
+  return buildGoogleSheetCsvUrls(rawUrl)[0];
 }
 
 function parseCsvRows(csvText) {
@@ -153,6 +171,41 @@ async function resolveConfiguredSheetUrl(dbGet) {
   return String(process.env.GOOGLE_SHEET_URL || '').trim();
 }
 
+async function fetchCsvWithFallback(sheetUrl) {
+  const csvUrls = buildGoogleSheetCsvUrls(sheetUrl);
+  let lastError = null;
+
+  for (const csvUrl of csvUrls) {
+    const response = await fetch(csvUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'NudgeUnMockedSheetSync/1.0',
+        Accept: 'text/csv, text/plain, */*',
+      },
+      signal: AbortSignal.timeout(20000),
+    });
+
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw new Error("Google Sheet is not public (401/403). Set Share access to 'Anyone with the link -> Viewer'.");
+      }
+      lastError = new Error(`Failed to fetch Google Sheet CSV (HTTP ${response.status}).`);
+      continue;
+    }
+
+    const csvText = await response.text();
+    if (/^\s*<!doctype\s+html|^\s*<html/i.test(csvText) || response.url.includes('accounts.google.com')) {
+      lastError = new Error("Google Sheet returned an HTML/login page instead of CSV. Set Share access to 'Anyone with the link -> Viewer'.");
+      continue;
+    }
+
+    return csvText;
+  }
+
+  throw lastError || new Error('Failed to fetch Google Sheet CSV.');
+}
+
 async function syncGoogleSheetOnce(dbAccess, options = {}) {
   const sheetUrl = String(options.sheetUrl || (await resolveConfiguredSheetUrl(dbAccess.dbGet)) || '').trim();
   if (!sheetUrl) {
@@ -167,28 +220,7 @@ async function syncGoogleSheetOnce(dbAccess, options = {}) {
     };
   }
 
-  const csvUrl = buildGoogleSheetCsvUrl(sheetUrl);
-  const response = await fetch(csvUrl, {
-    method: 'GET',
-    redirect: 'follow',
-    headers: {
-      'User-Agent': 'NudgeUnMockedSheetSync/1.0',
-      Accept: 'text/csv, text/plain, */*',
-    },
-    signal: AbortSignal.timeout(20000),
-  });
-
-  if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
-      throw new Error("Google Sheet is not public (401/403). Set Share access to 'Anyone with the link -> Viewer'.");
-    }
-    throw new Error(`Failed to fetch Google Sheet CSV (HTTP ${response.status}).`);
-  }
-
-  const csvText = await response.text();
-  if (/^\s*<!doctype\s+html|^\s*<html/i.test(csvText) || response.url.includes('accounts.google.com')) {
-    throw new Error("Google Sheet returned an HTML/login page instead of CSV. Set Share access to 'Anyone with the link -> Viewer'.");
-  }
+  const csvText = await fetchCsvWithFallback(sheetUrl);
 
   const rows = parseCsvRows(csvText);
   if (rows.length === 0) {
@@ -271,6 +303,7 @@ async function syncGoogleSheetOnce(dbAccess, options = {}) {
 module.exports = {
   SHEET_SETTINGS_KEY,
   buildGoogleSheetCsvUrl,
+  buildGoogleSheetCsvUrls,
   parseCsvRows,
   resolveConfiguredSheetUrl,
   syncGoogleSheetOnce,
