@@ -45,6 +45,8 @@ DB_UPLOAD_TOKEN=
 COOKIE_SECURE=false        # set true once HTTPS / Certbot is enabled
 IMAP_USER=your-gmail@gmail.com
 IMAP_PASS=xxxx-xxxx-xxxx-xxxx
+IMAP_CRON=0 6,7 * * *; */30 * * * *
+IMAP_TZ=Asia/Kolkata
 ```
 
 ---

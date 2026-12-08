@@ -2087,11 +2087,32 @@ server.listen(PORT, () => {
     };
 
     runNudgeImap('startup');
-    const cronExpr = process.env.IMAP_CRON || '*/30 * * * *';
-    if (cron.validate(cronExpr)) {
-      cron.schedule(cronExpr, () => runNudgeImap('cron'));
-    } else {
+    const rawCronConfig = process.env.IMAP_CRON || '0 6,7 * * *; */30 * * * *';
+    const imapTimezone = (process.env.IMAP_TZ || 'Asia/Kolkata').trim();
+    const cronExprs = [...new Set(rawCronConfig.split(';').map((s) => s.trim()).filter(Boolean))];
+    let scheduledCount = 0;
+
+    for (const cronExpr of cronExprs) {
+      if (cron.validate(cronExpr)) {
+        try {
+          cron.schedule(cronExpr, () => runNudgeImap(`cron:${cronExpr}`), {
+            timezone: imapTimezone,
+          });
+          scheduledCount += 1;
+        } catch (err) {
+          console.warn(`[NudgeIMAP] Invalid IMAP_TZ "${imapTimezone}", falling back to host timezone:`, err?.message || err);
+          cron.schedule(cronExpr, () => runNudgeImap(`cron:${cronExpr}`));
+          scheduledCount += 1;
+        }
+      } else {
+        console.warn(`[NudgeIMAP] Ignoring invalid cron expression: "${cronExpr}"`);
+      }
+    }
+
+    if (scheduledCount === 0) {
       setInterval(() => runNudgeImap('interval'), 30 * 60 * 1000).unref();
+    } else {
+      console.log(`[NudgeIMAP] Scheduled [${cronExprs.join('; ')}] (timezone: ${imapTimezone})`);
     }
   } else {
     console.log('[NudgeIMAP] Skipped (IMAP_USER/IMAP_PASS unset or disabled via DISABLE_NUDGE_IMAP_SYNC).');
