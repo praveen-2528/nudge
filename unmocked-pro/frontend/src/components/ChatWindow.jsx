@@ -127,47 +127,50 @@ export default function ChatWindow({ friend, onClose, currentUser }) {
   return (
     <div style={{
       flex: 1,
-      background: 'var(--surface)',
+      background: 'var(--chat-bg)',
+      color: 'var(--chat-ink)',
       display: 'flex', flexDirection: 'column',
       height: '100%',
       width: '100%'
     }}>
       {/* Header */}
-      <div style={{ padding: '20px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '16px', background: 'var(--surface-raised)' }}>
-        <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
-          <ArrowLeft size={24} />
+      <div style={{ padding: '16px 18px', borderBottom: '1px solid var(--chat-header-border)', display: 'flex', alignItems: 'center', gap: '12px', background: 'var(--chat-header-bg)' }}>
+        <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--chat-header-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '4px', borderRadius: '8px' }} title="Back">
+          <ArrowLeft size={20} />
         </button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: 'var(--sage)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '11px' }}>
+          <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: 'var(--chat-me-bg)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '15px' }}>
             {friend.name.charAt(0).toUpperCase()}
           </div>
           <div>
-            <strong style={{ color: 'var(--text-primary)', fontSize: '1.1rem', display: 'block' }}>{friend.name}</strong>
-            {friendTyping && <span style={{ color: 'var(--sage)', fontSize: '0.8rem' }}>typing...</span>}
+            <strong style={{ color: 'var(--chat-header-ink)', fontSize: '1rem', fontWeight: 700, display: 'block', lineHeight: 1.25 }}>{friend.name}</strong>
+            {friendTyping && <span style={{ color: '#9ed6aa', fontSize: '0.76rem' }}>typing...</span>}
           </div>
         </div>
       </div>
 
       {/* Messages */}
-      <div style={{ flex: 1, padding: '16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div style={{ flex: 1, padding: '16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px', background: 'var(--chat-bg)' }}>
         {messages.map((msg, idx) => {
           const isMe = msg.sender_id === currentUser.id;
           return (
-            <div key={idx} style={{ alignSelf: isMe ? 'flex-end' : 'flex-start', maxWidth: '80%' }}>
+            <div key={idx} style={{ alignSelf: isMe ? 'flex-end' : 'flex-start', maxWidth: '82%' }}>
               <div style={{
-                background: isMe ? 'var(--sage)' : 'var(--surface-raised)',
-                color: isMe ? '#ffffff' : 'var(--text-primary)',
-                border: isMe ? 'none' : '1px solid var(--border)',
-                padding: '8px 12px',
-                borderRadius: '12px',
-                borderBottomRightRadius: isMe ? '2px' : '12px',
-                borderBottomLeftRadius: !isMe ? '2px' : '12px',
-                fontSize: '0.9rem'
+                background: isMe ? 'var(--chat-me-bg)' : 'var(--chat-other-bg)',
+                color: isMe ? '#ffffff' : 'var(--chat-ink)',
+                border: isMe ? 'none' : '1px solid var(--chat-border)',
+                boxShadow: isMe ? '0 2px 6px rgba(59, 97, 68, 0.20)' : '0 1px 3px rgba(24, 34, 27, 0.06)',
+                padding: '9px 13px',
+                borderRadius: '14px',
+                borderBottomRightRadius: isMe ? '3px' : '14px',
+                borderBottomLeftRadius: !isMe ? '3px' : '14px',
+                fontSize: '0.9rem',
+                lineHeight: 1.4
               }}>
                 {msg.message && (
                   <div style={{
                     fontStyle: msg.message === 'Sent an attachment' ? 'italic' : 'normal',
-                    color: msg.message === 'Sent an attachment' ? (isMe ? 'rgba(255,255,255,0.75)' : 'var(--text-secondary)') : 'inherit',
+                    color: msg.message === 'Sent an attachment' ? (isMe ? 'rgba(255,255,255,0.78)' : 'var(--chat-muted)') : 'inherit',
                     fontSize: msg.message === 'Sent an attachment' ? '0.8rem' : 'inherit'
                   }}>
                     {msg.message}
@@ -181,7 +184,7 @@ export default function ChatWindow({ friend, onClose, currentUser }) {
                     ) : msg.file_type?.startsWith('video/') ? (
                       <video src={msg.file_url} controls style={{ maxWidth: '100%', borderRadius: '8px' }} />
                     ) : (
-                      <a href={msg.file_url} download style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--sage-soft)', padding: '8px 12px', borderRadius: '8px', color: 'inherit', textDecoration: 'none', fontSize: '0.8rem' }}>
+                      <a href={msg.file_url} download style={{ display: 'flex', alignItems: 'center', gap: '8px', background: isMe ? 'rgba(255,255,255,0.16)' : 'rgba(78, 115, 85, 0.10)', padding: '8px 12px', borderRadius: '8px', color: 'inherit', textDecoration: 'none', fontSize: '0.8rem' }}>
                         <Paperclip size={14} /> {msg.file_name || 'Download Attachment'}
                       </a>
                     )}
@@ -196,11 +199,11 @@ export default function ChatWindow({ friend, onClose, currentUser }) {
 
       {/* Input */}
       <input type="file" ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileUpload} />
-      <form onSubmit={handleSendMessage} style={{ padding: '12px', borderTop: '1px solid var(--border)', display: 'flex', gap: '8px', background: 'var(--surface-raised)', alignItems: 'center' }}>
+      <form onSubmit={handleSendMessage} style={{ padding: '12px', borderTop: '1px solid var(--chat-border)', display: 'flex', gap: '8px', background: 'var(--chat-panel-bg)', alignItems: 'center' }}>
         <button type="button" onClick={() => fileInputRef.current?.click()} disabled={isUploading} style={{
-          background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: isUploading ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center'
+          background: 'transparent', border: 'none', color: 'var(--chat-muted)', cursor: isUploading ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '4px'
         }}>
-          <Paperclip size={20} />
+          <Paperclip size={19} />
         </button>
         <input
           type="text"
@@ -209,23 +212,24 @@ export default function ChatWindow({ friend, onClose, currentUser }) {
           onChange={handleTyping}
           style={{
             flex: 1,
-            padding: '8px 12px',
-            background: 'var(--surface)',
-            border: '1px solid var(--border)',
+            padding: '9px 14px',
+            background: 'var(--chat-input-bg)',
+            border: '1px solid var(--chat-input-border)',
             borderRadius: '20px',
-            color: 'var(--text-primary)',
+            color: 'var(--chat-ink)',
             outline: 'none',
             fontSize: '0.9rem'
           }}
         />
         <button type="submit" disabled={!newMessage.trim()} style={{
-          background: newMessage.trim() ? 'var(--sage)' : 'var(--border)',
-          color: 'white',
+          background: newMessage.trim() ? 'var(--chat-me-bg)' : 'var(--chat-border)',
+          color: newMessage.trim() ? '#ffffff' : 'var(--chat-muted)',
           border: 'none',
           borderRadius: '50%',
           width: '36px', height: '36px',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          cursor: newMessage.trim() ? 'pointer' : 'not-allowed'
+          cursor: newMessage.trim() ? 'pointer' : 'not-allowed',
+          flexShrink: 0
         }}>
           <Send size={16} style={{ marginLeft: '2px' }} />
         </button>

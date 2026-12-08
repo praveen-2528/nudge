@@ -9,6 +9,7 @@ export default function GlobalChatBubble() {
 
   return (
     <div 
+      className="unmocked-chat-shell"
       style={{
         position: 'fixed',
         bottom: '30px',
@@ -22,17 +23,16 @@ export default function GlobalChatBubble() {
       {/* Toast Popup */}
       {latestToast && (
         <div className="animate-fade-in" style={{
-          background: 'var(--surface)',
-          backdropFilter: 'blur(12px)',
-          border: '1px solid var(--border)',
+          background: 'var(--chat-panel-bg)',
+          border: '1px solid var(--chat-border)',
           padding: '12px 16px',
           borderRadius: '14px',
-          boxShadow: '0 8px 28px rgba(24, 34, 27, 0.14)',
+          boxShadow: 'var(--chat-shadow)',
           marginBottom: '8px',
           maxWidth: '250px'
         }}>
-          <div style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--sage)', marginBottom: '4px' }}>{latestToast.title}</div>
-          <div style={{ fontSize: '0.9rem', color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{latestToast.message}</div>
+          <div style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--chat-accent)', marginBottom: '4px' }}>{latestToast.title}</div>
+          <div style={{ fontSize: '0.9rem', color: 'var(--chat-ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{latestToast.message}</div>
         </div>
       )}
 
@@ -41,14 +41,14 @@ export default function GlobalChatBubble() {
         style={{
           width: '56px', height: '56px',
           borderRadius: '50%',
-          background: 'var(--sage)',
+          background: 'var(--chat-header-bg)',
           color: '#ffffff',
-          border: '1px solid var(--sage-border)',
-          boxShadow: '0 8px 24px rgba(78, 115, 85, 0.30)',
+          border: '1px solid var(--chat-header-border)',
+          boxShadow: '0 8px 24px rgba(24, 34, 27, 0.28)',
           cursor: 'pointer',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           transition: 'transform 0.2s',
-          transform: isPanelOpen ? 'scale(0.8)' : 'scale(1)'
+          transform: isPanelOpen ? 'scale(0.85)' : 'scale(1)'
         }}
       >
         <MessageCircle size={28} />

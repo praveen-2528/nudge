@@ -417,6 +417,47 @@ body.nudge-match .q-renderer {
   }
 }
 
+.unmocked-chat-shell {
+  --chat-bg: #f6f4ec;
+  --chat-panel-bg: #ffffff;
+  --chat-header-bg: #223529;
+  --chat-header-ink: #f7f5ee;
+  --chat-header-muted: #bfd3c3;
+  --chat-header-border: #314a39;
+  --chat-border: #dbd5c8;
+  --chat-ink: #18221b;
+  --chat-muted: #556659;
+  --chat-input-bg: #ffffff;
+  --chat-input-border: #cec8b8;
+  --chat-other-bg: #ffffff;
+  --chat-me-bg: #3b6144;
+  --chat-accent: #4e7355;
+  --chat-shadow: 0 18px 42px rgba(24, 34, 27, 0.22);
+}
+
+[data-theme='deepsage'] .unmocked-chat-shell {
+  --chat-bg: #17201a;
+  --chat-panel-bg: #1e2a22;
+  --chat-header-bg: #111813;
+  --chat-header-ink: #f5f2ea;
+  --chat-header-muted: #9eb5a3;
+  --chat-header-border: #2a382e;
+  --chat-border: #2e3d33;
+  --chat-ink: #f3f5f1;
+  --chat-muted: #9eb3a3;
+  --chat-input-bg: #141c17;
+  --chat-input-border: #36473c;
+  --chat-other-bg: #243228;
+  --chat-me-bg: #4f7958;
+  --chat-accent: #73a67d;
+  --chat-shadow: 0 20px 44px rgba(0, 0, 0, 0.45);
+}
+
+.unmocked-chat-shell input::placeholder {
+  color: var(--chat-muted);
+  opacity: 0.9;
+}
+
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
