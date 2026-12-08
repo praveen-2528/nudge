@@ -4,10 +4,9 @@ unmocked-pro/**/node_modules/
 .DS_Store
 Thumbs.db
 
-# Next.js & Vite build outputs
+# Next.js build outputs (Vite dist/ is committed so low-RAM EC2 hosts need zero frontend build)
 .next/
 out/
-unmocked-pro/frontend/dist/
 
 # Environment secrets & local logs
 .env

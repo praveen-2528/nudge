@@ -49,12 +49,13 @@ IMAP_PASS=xxxx-xxxx-xxxx-xxxx
 
 ---
 
-## 3. Build & Start with PM2 (1 Single Process)
+## 3. Install Backend Runtime Only & Start with PM2 (Low-RAM Friendly)
+
+The compiled frontend (`unmocked-pro/frontend/dist/`) is already pre-built and tracked in Git, so your EC2 instance skips TypeScript/Vite compilation and only installs lightweight backend production dependencies:
 
 ```bash
 cd /home/ubuntu/nudge
-npm run install:all
-npm run build:all
+npm ci --omit=dev --prefix unmocked-pro/backend
 pm2 start ecosystem.config.js
 pm2 save
 pm2 startup
@@ -92,6 +93,14 @@ sudo certbot --nginx -d your-domain.com
 ```
 
 After SSL is active, set `COOKIE_SECURE=true` in `.env` and run `pm2 restart unmocked-api --update-env`.
+
+### 6. Low-RAM Future Code Updates
+```bash
+cd /home/ubuntu/nudge
+git pull origin main
+npm ci --omit=dev --prefix unmocked-pro/backend
+pm2 restart unmocked-api --update-env
+```
 
 ### Safe Database Backups (WAL Mode)
 - Click **Download DB Backup** in `/admin` (`VACUUM INTO`), or run `sqlite3 /home/ubuntu/nudge/data/unmocked.db ".backup '/tmp/unmocked_backup.db'"`.
