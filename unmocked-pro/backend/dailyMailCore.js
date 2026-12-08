@@ -19,10 +19,8 @@ function getTodayDateString() {
   return `${y}-${m}-${d}`;
 }
 
-function cleanMailText(rawText) {
+function decodeMailEntities(rawText) {
   return String(rawText || '')
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
     .replace(/\u00A0/g, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&quot;/gi, '"')
@@ -30,11 +28,46 @@ function cleanMailText(rawText) {
     .replace(/\r\n/g, '\n');
 }
 
+function cleanMailText(rawText) {
+  return decodeMailEntities(rawText)
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'");
+}
+
 function stripHtmlTags(html) {
   return String(html || '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
     .replace(/<[^>]+>/g, '');
+}
+
+const DAILY_JSON_KEY_PATTERN =
+  /\{[\s\S]*["“](?:cold_start_by_subject|current_affairs|main_topic|warmup_questions|exam_name)["”][\s\S]*\}/;
+
+function parseJsonFromMailBody(rawBody) {
+  const entityDecoded = decodeMailEntities(rawBody);
+  const fenced = entityDecoded.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced
+    ? fenced[1].trim()
+    : (entityDecoded.match(DAILY_JSON_KEY_PATTERN) || [])[0];
+
+  if (!candidate) return null;
+
+  const attempts = [
+    () => candidate.replace(/[\x00-\x09\x0B\x0C\x0E-\x1F]/g, ' '),
+    () => candidate.replace(/[\x00-\x1F]/g, ' '),
+    () => candidate.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[\x00-\x1F]/g, ' '),
+  ];
+
+  let lastErr = null;
+  for (const buildJson of attempts) {
+    try {
+      return JSON.parse(buildJson());
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
 }
 
 function splitSubtopicsString(raw) {
@@ -93,17 +126,25 @@ function mapWarmupQuestion(q, { id, topicId, examCategory, subjectName, idx = 0 
 function parseDailyMailContent({ text = '', html = '', subject = '', fallbackDate = '' }) {
   const normalized = cleanMailText(text || stripHtmlTags(html));
 
-  // Strategy 1: JSON block extraction
-  const fencedMatch = normalized.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidateJsonStr = fencedMatch
-    ? fencedMatch[1].trim()
-    : (normalized.match(/\{[\s\S]*"(?:cold_start_by_subject|current_affairs|main_topic|warmup_questions|exam_name)"[\s\S]*\}/) || [])[0];
-
-  if (candidateJsonStr) {
+  // Strategy 1: JSON block extraction (try text first, then stripped HTML fallback if needed)
+  let parsed = null;
+  const rawSources = [text, stripHtmlTags(html)].filter((s) => String(s || '').trim());
+  for (const src of rawSources) {
     try {
-      // Remove accidental literal control chars inside JSON string boundaries cleanly
-      const sanitizedJson = candidateJsonStr.replace(/[\x00-\x09\x0B\x0C\x0E-\x1F]/g, ' ');
-      const parsed = JSON.parse(sanitizedJson);
+      const result = parseJsonFromMailBody(src);
+      if (result) {
+        parsed = result;
+        break;
+      }
+    } catch (err) {
+      if (src === rawSources[rawSources.length - 1]) {
+        console.error('[Nudge MailParser] JSON parse failed:', err.message);
+      }
+    }
+  }
+
+  if (parsed) {
+    try {
 
       const examName = parsed.exam_name || parsed.exam || 'General Practice';
       const examCategory = normalizeExamCategory(parsed.exam_category || examName);
