@@ -1,11 +1,6 @@
 @tailwind base;
-@tailwind components;
-@tailwind utilities;
 
 :root {
-  /* ==================================================== */
-  /* PALETTE: SAGE, OFF-WHITE, TOMATO RED                 */
-  /* ==================================================== */
   --background: #f7f5ed;
   --foreground: #18221b;
   --surface: #ffffff;
@@ -21,7 +16,6 @@
   --text-secondary: #536356;
   --text-tertiary: #7f9183;
 
-  /* SAGE */
   --sage: #4e7355;
   --sage-muted: rgba(78, 115, 85, 0.12);
   --sage-soft: rgba(78, 115, 85, 0.05);
@@ -29,31 +23,28 @@
   --sage-hover: #406046;
   --sage-light: #9db5a3;
 
-  /* TOMATO RED */
   --tomato: #e24a33;
   --tomato-muted: rgba(226, 74, 51, 0.12);
   --tomato-hover: #cc3e28;
   --tomato-light: #ff6a53;
 
-  /* OFF-WHITE */
   --offwhite: #f7f5ed;
   --offwhite-card: #ffffff;
   --offwhite-tint: #f3efe6;
 
-  /* FUNCTIONAL MAPPINGS */
-  --accent: #e24a33;             /* Tomato Red for high energy CTA */
+  --accent: #e24a33;
   --accent-muted: rgba(226, 74, 51, 0.12);
   --accent-soft: rgba(226, 74, 51, 0.05);
   --accent-border: rgba(226, 74, 51, 0.30);
   --accent-hover: #cc3e28;
 
-  --success: #4e7355;            /* Sage for mastered / success */
+  --success: #4e7355;
   --success-muted: rgba(78, 115, 85, 0.12);
 
   --warn: #c28830;
   --warn-muted: rgba(194, 136, 48, 0.12);
 
-  --danger: #e24a33;             /* Tomato Red for mistakes / critical */
+  --danger: #e24a33;
   --danger-muted: rgba(226, 74, 51, 0.12);
 
   --tag-easy-ink: #2f5136;
@@ -73,11 +64,10 @@
   --border: #2c3930;
   --border-subtle: #1e2821;
 
-  --text-primary: #f7f5ee;       /* Off-White Ink */
-  --text-secondary: #a8bcad;     /* Sage Soft */
+  --text-primary: #f7f5ee;
+  --text-secondary: #a8bcad;
   --text-tertiary: #738778;
 
-  /* SAGE */
   --sage: #6fa079;
   --sage-muted: rgba(111, 160, 121, 0.16);
   --sage-soft: rgba(111, 160, 121, 0.08);
@@ -85,7 +75,6 @@
   --sage-hover: #83b38c;
   --sage-light: #b4ccbb;
 
-  /* TOMATO RED */
   --tomato: #ff573d;
   --tomato-muted: rgba(255, 87, 61, 0.16);
   --tomato-hover: #ff6f57;
@@ -111,17 +100,7 @@
   --tag-hard-ink: #f3c169;
 }
 
-* {
-  box-sizing: border-box;
-}
-
-html {
-  font-size: 16px;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-body {
+body.nudge-surface {
   margin: 0;
   padding: 0;
   background: var(--background);
@@ -132,41 +111,112 @@ body {
   transition: background-color 0.3s ease, color 0.3s ease;
 }
 
-::selection {
+body.nudge-surface::selection {
   background: var(--tomato);
   color: #ffffff;
 }
 
-input::placeholder,
-textarea::placeholder {
-  color: var(--text-tertiary);
+body.nudge-surface::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 999;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
 }
 
-:focus-visible {
-  outline: 2px solid var(--tomato);
-  outline-offset: 2px;
+[data-theme='offwhite'] body.nudge-surface::after {
+  opacity: 0.032;
 }
 
-/* Custom scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
+[data-theme='deepsage'] body.nudge-surface::after {
+  opacity: 0.018;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--text-tertiary);
+
+/* Scoped zero-specificity Preflight only inside Nudge Layer 1 containers */
+@layer base {
+  :where(.nudge-app) *,
+  :where(.nudge-app) ::before,
+  :where(.nudge-app) ::after {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--border);
+  }
+
+  :where(.nudge-app) h1,
+  :where(.nudge-app) h2,
+  :where(.nudge-app) h3,
+  :where(.nudge-app) h4,
+  :where(.nudge-app) h5,
+  :where(.nudge-app) h6 {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    font-size: inherit;
+    font-weight: inherit;
+    letter-spacing: normal;
+    margin: 0;
+  }
+
+  :where(.nudge-app) p,
+  :where(.nudge-app) ul,
+  :where(.nudge-app) ol,
+  :where(.nudge-app) pre {
+    margin: 0;
+  }
+
+  :where(.nudge-app) ul,
+  :where(.nudge-app) ol {
+    list-style: none;
+    padding: 0;
+  }
+
+  :where(.nudge-app) a {
+    color: inherit;
+    text-decoration: inherit;
+  }
+
+  :where(.nudge-app) button,
+  :where(.nudge-app) input,
+  :where(.nudge-app) select,
+  :where(.nudge-app) textarea {
+    font-family: inherit;
+    font-size: 100%;
+    line-height: inherit;
+    color: inherit;
+    margin: 0;
+    padding: 0;
+  }
+
+  :where(.nudge-app) :where(button, [type='button'], [type='reset'], [type='submit']) {
+    background-color: transparent;
+    background-image: none;
+  }
+
+  :where(.nudge-app) img,
+  :where(.nudge-app) svg {
+    display: block;
+    vertical-align: middle;
+  }
+
+  :where(.nudge-app) input::placeholder,
+  :where(.nudge-app) textarea::placeholder {
+    color: var(--text-tertiary);
+  }
+
+  :where(.nudge-app) :focus-visible {
+    outline: 2px solid var(--tomato);
+    outline-offset: 2px;
+  }
 }
 
 .transition-smooth {
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Answer slide-in animation */
 @keyframes slideDown {
   from {
     opacity: 0;
@@ -178,7 +228,6 @@ textarea::placeholder {
   }
 }
 
-/* Page entrance fade-up */
 @keyframes fadeUp {
   from {
     opacity: 0;
@@ -194,28 +243,6 @@ textarea::placeholder {
   animation: fadeUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Ambient parchment grain overlay */
-body::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 999;
-  opacity: 0;
-  transition: opacity 0.3s ease;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
-  background-repeat: repeat;
-  background-size: 180px 180px;
-}
-
-[data-theme='offwhite'] body::after {
-  opacity: 0.032;
-}
-
-[data-theme='deepsage'] body::after {
-  opacity: 0.018;
-}
-
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -223,3 +250,6 @@ body::after {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+@tailwind components;
+@tailwind utilities;

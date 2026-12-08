@@ -1,7 +1,6 @@
-'use client';
-
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { ExamCategory, EnergyLevel, RecallRating, Question } from '../types';
+import useAuthStore from '../store/useAuthStore';
+import { ExamCategory, EnergyLevel, RecallRating, Question } from './types';
 import {
   selectWarmupSet,
   diagnoseWeakTopic,
@@ -20,17 +19,17 @@ import {
   saveExamPreference,
   saveExamPreferenceLocal,
   clearNudgeLocalWorkspaceCache,
-} from '../lib/engine';
-import LaunchScreen from '../components/LaunchScreen';
-import QuestionCard from '../components/QuestionCard';
-import ResultScreen from '../components/ResultScreen';
-import NotesModal from '../components/NotesModal';
-import Interactive3DBackground from '../components/Interactive3DBackground';
-import LeafCurtainTransition from '../components/LeafCurtainTransition';
-import LoginScreen from '../components/LoginScreen';
-import HeaderExamSelector from '../components/HeaderExamSelector';
-import { NudgeLogoMark } from '../components/NudgeLogo';
-import { IconUser, IconLogOut } from '../components/Icons';
+} from './lib/engine';
+import LaunchScreen from './components/LaunchScreen';
+import QuestionCard from './components/QuestionCard';
+import ResultScreen from './components/ResultScreen';
+import NotesModal from './components/NotesModal';
+import Interactive3DBackground from './components/Interactive3DBackground';
+import LeafCurtainTransition from './components/LeafCurtainTransition';
+import LoginScreen from './components/LoginScreen';
+import HeaderExamSelector from './components/HeaderExamSelector';
+import { NudgeLogoMark } from './components/NudgeLogo';
+import { IconUser, IconLogOut } from './components/Icons';
 
 type AppScreen = 'launch' | 'warmup' | 'result';
 type AppTheme = 'offwhite' | 'deepsage';
@@ -43,7 +42,7 @@ interface SessionResult {
   timeSpentSec: number;
 }
 
-export default function Home() {
+export default function NudgeHome() {
   const [screen, setScreen] = useState<AppScreen>('launch');
   const [theme, setTheme] = useState<AppTheme>('offwhite');
   const [exam, setExam] = useState<ExamCategory>('all');
@@ -88,7 +87,9 @@ export default function Home() {
       if (!res.ok) return;
       const payload: NudgeBootstrapPayload = await res.json();
       hydrateWorkspaceFromServer(payload);
-      setUser(payload.user || null);
+      const nextUser = payload.user || null;
+      setUser(nextUser);
+      useAuthStore.getState().setUser(nextUser);
       setDailyPacks(payload.dailyPacks || []);
 
       if (!manualExamOverrideRef.current) {
@@ -148,13 +149,14 @@ export default function Home() {
     [exam, user?.id]
   );
 
-  // Load saved theme from localStorage on mount (synced with UnMocked Pro's nudge_theme key)
   useEffect(() => {
     try {
       const savedTheme = localStorage.getItem('nudge_theme');
       if (savedTheme === 'deepsage' || savedTheme === 'offwhite') {
         setTheme(savedTheme);
         document.documentElement.setAttribute('data-theme', savedTheme);
+      } else {
+        document.documentElement.setAttribute('data-theme', 'offwhite');
       }
     } catch {
       // Ignore storage errors
@@ -163,7 +165,6 @@ export default function Home() {
     }
   }, []);
 
-  // Sync theme with html data-theme attribute & localStorage
   useEffect(() => {
     if (!hasLoadedThemeRef.current) return;
     document.documentElement.setAttribute('data-theme', theme);
@@ -174,14 +175,12 @@ export default function Home() {
     }
   }, [theme]);
 
-  // Sync accumulated seconds & user stats after mount (avoids SSR hydration mismatch)
   useEffect(() => {
     const log = getDailyStudyLog();
     setAccumulatedTodaySeconds(log.totalSeconds);
     setStats(getStats());
   }, [screen]);
 
-  // --- Dynamic Botanical Leaf Flurry Screen Transition ---
   const [isTransitionActive, setIsTransitionActive] = useState(false);
   const pendingActionRef = useRef<(() => void) | null>(null);
 
@@ -232,7 +231,6 @@ export default function Home() {
       setCurrentIndex(prev => prev + 1);
       setQuestionStartTime(Date.now());
     } else {
-      // Warm-up set complete
       setIsSessionActive(false);
       updateMasteryFromSession(updatedResults);
       syncWarmupCompleteToServer(updatedResults, exam, energy)
@@ -278,6 +276,7 @@ export default function Home() {
     }
     setCloudSyncEnabled(false);
     syncUnmockedUserMirror(null);
+    useAuthStore.getState().setUser(null);
     clearNudgeLocalWorkspaceCache();
     manualExamOverrideRef.current = false;
     setIsHomeTimerRunning(false);
@@ -286,15 +285,13 @@ export default function Home() {
   };
 
   return (
-    <main className="min-h-dvh flex flex-col relative transition-colors duration-300">
-      {/* 3D Background Synced with Mouse & Accumulated Time */}
+    <main className="nudge-app min-h-dvh flex flex-col relative transition-colors duration-300">
       <Interactive3DBackground
         accumulatedSeconds={accumulatedTodaySeconds}
         isTimerRunning={isSessionActive || isHomeTimerRunning || screen === 'warmup'}
         theme={theme}
       />
 
-      {/* Top-Right Controls: Compact Expandable Exam/Stage Pill + Account Pill + Moon/Sun Theme Toggle */}
       <header className="fixed top-4 right-4 z-40 flex items-center gap-2 flex-wrap justify-end">
         {user && (
           <>
@@ -336,7 +333,6 @@ export default function Home() {
           aria-label={theme === 'offwhite' ? 'Switch to Deep Sage' : 'Switch to Off-White'}
           className="relative flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-full bg-[var(--surface)] border border-[var(--border)] shadow-md backdrop-blur-sm transition-smooth hover:border-[var(--sage)] hover:shadow-[0_0_12px_rgba(78,115,85,0.18)] active:scale-[0.96]"
         >
-          {/* Sliding dot indicator */}
           <span
             className="relative flex items-center justify-center w-6 h-6 rounded-full transition-all duration-300 ease-out"
             style={{
@@ -348,22 +344,20 @@ export default function Home() {
                 : '0 1px 4px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.08)',
             }}
           >
-            {/* Sun icon for off-white */}
             <svg
               width="13" height="13" viewBox="0 0 24 24" fill="none"
               className="absolute transition-all duration-300"
               style={{ opacity: theme === 'offwhite' ? 1 : 0, transform: theme === 'offwhite' ? 'scale(1) rotate(0deg)' : 'scale(0.4) rotate(90deg)' }}
             >
-              <circle cx="12" cy="12" r="4" fill="#c28830"/>
-              <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" stroke="#c28830" strokeWidth="2" strokeLinecap="round"/>
+              <circle cx="12" cy="12" r="4" fill="#c28830" />
+              <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" stroke="#c28830" strokeWidth="2" strokeLinecap="round" />
             </svg>
-            {/* Moon icon for deep sage */}
             <svg
               width="12" height="12" viewBox="0 0 24 24" fill="none"
               className="absolute transition-all duration-300"
               style={{ opacity: theme === 'deepsage' ? 1 : 0, transform: theme === 'deepsage' ? 'scale(1) rotate(0deg)' : 'scale(0.4) rotate(-90deg)' }}
             >
-              <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" fill="#6fa079"/>
+              <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" fill="#6fa079" />
             </svg>
           </span>
 
@@ -373,7 +367,6 @@ export default function Home() {
         </button>
       </header>
 
-      {/* Main Content Area (No z-index stacking context trap so child modals/drawers layer above header z-40) */}
       <div className="relative flex-1 flex flex-col pt-12">
         {!isAuthChecked ? (
           <div className="flex-1 flex items-center justify-center p-6">
@@ -389,6 +382,7 @@ export default function Home() {
             onAuthSuccess={(loggedInUser) =>
               triggerTransition(() => {
                 setUser(loggedInUser);
+                useAuthStore.getState().setUser(loggedInUser);
                 setScreen('launch');
                 bootstrapWorkspace();
               })
@@ -471,7 +465,6 @@ export default function Home() {
         )}
       </div>
 
-      {/* Dynamic Leaf Swarm Transition Curtain (z-50) */}
       <LeafCurtainTransition
         isActive={isTransitionActive}
         onMidpoint={handleTransitionMidpoint}

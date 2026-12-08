@@ -315,18 +315,22 @@ export default function Interactive3DBackground({
     bgContainer.appendChild(bgRenderer.domElement);
 
     // Natural Atmospheric Sun & Ambient Light
-    const keySun = new THREE.DirectionalLight(0xfff6ea, theme === 'offwhite' ? 1.45 : 1.6);
+    const isLightTheme = theme === 'offwhite';
+    const keySun = new THREE.DirectionalLight(0xfff6ea, isLightTheme ? 1.45 : 1.75);
     keySun.position.set(8, 18, 10);
     bgScene.add(keySun);
 
-    const skyFill = new THREE.DirectionalLight(0xd5e3da, 0.75);
+    const skyFill = new THREE.DirectionalLight(
+      isLightTheme ? 0xd5e3da : 0xe4f1e8,
+      isLightTheme ? 0.75 : 1.05
+    );
     skyFill.position.set(-8, 10, -6);
     bgScene.add(skyFill);
 
     const hemiLight = new THREE.HemisphereLight(
-      theme === 'offwhite' ? 0xffffff : 0x8ba693,
-      theme === 'offwhite' ? 0xe2e8dc : 0x1d2720,
-      theme === 'offwhite' ? 1.25 : 0.95
+      isLightTheme ? 0xffffff : 0xd5e6da,
+      isLightTheme ? 0xe2e8dc : 0x45604c,
+      isLightTheme ? 1.25 : 1.15
     );
     bgScene.add(hemiLight);
 
@@ -437,35 +441,37 @@ export default function Interactive3DBackground({
 
     const bambooStalks: BambooStalk[] = [];
 
-    const culmMaterials = [
-      new THREE.MeshStandardMaterial({
-        color: theme === 'offwhite' ? 0x4d7156 : 0x3d5c46,
-        roughness: 0.38,
-        metalness: 0.08,
-      }),
-      new THREE.MeshStandardMaterial({
-        color: theme === 'offwhite' ? 0x5b8265 : 0x4a7054,
-        roughness: 0.42,
-        metalness: 0.05,
-      }),
-      new THREE.MeshStandardMaterial({
-        color: theme === 'offwhite' ? 0x729a7c : 0x567d60,
-        roughness: 0.45,
-        metalness: 0.04,
-      }),
-    ];
+    const culmConfigs = isLightTheme
+      ? [
+          { color: 0x4d7156, roughness: 0.38, metalness: 0.08, emissive: 0x000000, emissiveIntensity: 0 },
+          { color: 0x5b8265, roughness: 0.42, metalness: 0.05, emissive: 0x000000, emissiveIntensity: 0 },
+          { color: 0x729a7c, roughness: 0.45, metalness: 0.04, emissive: 0x000000, emissiveIntensity: 0 },
+        ]
+      : [
+          // Luminous pale celadon & moonlit ivory-sage culms so bamboo stands out cleanly in Deep Sage
+          { color: 0xb4cfb9, roughness: 0.36, metalness: 0.06, emissive: 0x263a2c, emissiveIntensity: 0.24 },
+          { color: 0xcbe1cf, roughness: 0.40, metalness: 0.04, emissive: 0x2c4232, emissiveIntensity: 0.22 },
+          { color: 0xdfece1, roughness: 0.42, metalness: 0.03, emissive: 0x324b39, emissiveIntensity: 0.20 },
+        ];
+
+    const culmMaterials = culmConfigs.map(cfg => new THREE.MeshStandardMaterial(cfg));
 
     const bambooMatNode = new THREE.MeshStandardMaterial({
-      color: theme === 'offwhite' ? 0x93b39b : 0x6e9176,
+      color: isLightTheme ? 0x93b39b : 0xeaf3ec,
       roughness: 0.3,
-      metalness: 0.15,
+      metalness: 0.12,
+      emissive: isLightTheme ? 0x000000 : 0x354d3b,
+      emissiveIntensity: isLightTheme ? 0 : 0.22,
     });
 
     const bambooFoliageMat = new THREE.MeshStandardMaterial({
-      map: texSage,
+      map: isLightTheme ? texSage : texOffWhite,
+      color: isLightTheme ? 0xffffff : 0xd3e6d6,
       transparent: true,
       alphaTest: 0.08,
       roughness: 0.4,
+      emissive: isLightTheme ? 0x000000 : 0x2e4635,
+      emissiveIntensity: isLightTheme ? 0 : 0.22,
       side: THREE.DoubleSide,
     });
 

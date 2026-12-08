@@ -4,6 +4,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import './index.css';
+import './nudge/nudge.css';
 
 // URL Base64 to Uint8Array helper
 function urlBase64ToUint8Array(base64String) {

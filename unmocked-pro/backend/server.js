@@ -21,6 +21,9 @@ const bcrypt = require('bcryptjs');
 const db = require('./database');
 const webpush = require('web-push');
 const multer = require('multer');
+const cron = require('node-cron');
+const { registerNudgeRoutes } = require('./nudgeRoutes');
+const { syncDailyEmailsOnce } = require('./dailyMailCore');
 
 const SESSION_COOKIE_NAME = 'nudge_session';
 const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 30;
@@ -2032,46 +2035,14 @@ setInterval(() => {
   }
 }, 60 * 1000); // Sweep every 1 minute
 
-// --- Internal Authenticated DB Maintenance Endpoints (localhost-only quiesce / reopen) ---
-const verifyInternalDbSync = (action) => (req, res, next) => {
-  const sig = String(req.headers['x-nudge-internal-sig'] || '');
-  const tsRaw = String(req.headers['x-nudge-internal-ts'] || '');
-  const ts = Number(tsRaw);
-  if (!sig || !Number.isFinite(ts) || Math.abs(Date.now() - ts) > 60_000) {
-    return res.status(401).json({ error: 'Unauthorized internal request' });
-  }
-  const expected = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(`internal-db-sync:${tsRaw}:${action}`)
-    .digest('hex');
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return res.status(401).json({ error: 'Invalid internal signature' });
-  }
-  next();
-};
-
-app.post('/api/internal/db-quiesce', verifyInternalDbSync('quiesce'), async (req, res) => {
-  try {
-    if (typeof db.__closeActiveConnection === 'function') {
-      await db.__closeActiveConnection();
-    }
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/internal/db-reopen', verifyInternalDbSync('reopen'), async (req, res) => {
-  try {
-    if (typeof db.__reopenConnection === 'function') {
-      await db.__reopenConnection();
-    }
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+// --- Nudge Layer 1 API Routes (/api/nudge/* & /upload-db self-delete guard) ---
+registerNudgeRoutes(app, {
+  db,
+  getSessionSecret,
+  verifySessionToken,
+  parseCookies,
+  attachSessionCookie,
+  SESSION_COOKIE_NAME,
 });
 
 // Serve frontend static files in production
@@ -2087,11 +2058,47 @@ const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`Backend server running on port ${PORT}`);
 
-  if (process.env.DISABLE_UNMOCKED_EMAIL_SYNC !== 'true') {
-    // Start the legacy UnMocked email sync daemon unless handled by nudge-imap-worker
+  // Integrated Nudge Daily Brief IMAP Worker (single-process mode)
+  const imapUser = process.env.IMAP_USER || '';
+  const imapPass = process.env.IMAP_PASS || '';
+  if (
+    process.env.DISABLE_NUDGE_IMAP_SYNC !== 'true' &&
+    imapUser &&
+    imapPass &&
+    !imapUser.includes('your-') &&
+    !imapPass.includes('your-')
+  ) {
+    let imapSyncing = false;
+    const runNudgeImap = async (trigger) => {
+      if (imapSyncing) return;
+      imapSyncing = true;
+      try {
+        await db.waitReady();
+        const res = await syncDailyEmailsOnce(
+          { dbRun: db.qRun, dbAll: db.qAll },
+          { lookbackDays: Number(process.env.IMAP_LOOKBACK_DAYS || '2') }
+        );
+        console.log(`[NudgeIMAP] (${trigger})`, JSON.stringify(res));
+      } catch (err) {
+        console.error(`[NudgeIMAP] (${trigger}) Sync failed:`, err?.message || err);
+      } finally {
+        imapSyncing = false;
+      }
+    };
+
+    runNudgeImap('startup');
+    const cronExpr = process.env.IMAP_CRON || '*/30 * * * *';
+    if (cron.validate(cronExpr)) {
+      cron.schedule(cronExpr, () => runNudgeImap('cron'));
+    } else {
+      setInterval(() => runNudgeImap('interval'), 30 * 60 * 1000).unref();
+    }
+  } else {
+    console.log('[NudgeIMAP] Skipped (IMAP_USER/IMAP_PASS unset or disabled via DISABLE_NUDGE_IMAP_SYNC).');
+  }
+
+  if (process.env.ENABLE_LEGACY_EMAIL_SYNC === 'true' && process.env.DISABLE_UNMOCKED_EMAIL_SYNC !== 'true') {
     const emailSync = require('./emailSync');
     emailSync.startDaemon();
-  } else {
-    console.log('Legacy UnMocked emailSync daemon disabled (managed by nudge-imap-worker)');
   }
 });

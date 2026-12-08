@@ -1061,8 +1061,11 @@ export function getUnmockedTestUrl(
   subjectName?: string,
   subtypeDetails?: { tags?: string[]; forms?: string[]; tip?: string }
 ): string {
-  const base =
-    (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_UNMOCKED_URL) || '/home';
+  const envUrl =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? (import.meta.env.VITE_UNMOCKED_URL as string | undefined)
+      : undefined;
+  const base = envUrl || '/home';
   const params = new URLSearchParams();
   params.set('from', 'nudge');
   if (exam && exam !== 'all') params.set('exam', exam);

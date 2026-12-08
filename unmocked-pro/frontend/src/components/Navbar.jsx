@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Home, Trophy, User, Settings, ArrowLeft, Sun, Moon, BookOpen, Zap } from 'lucide-react';
 import useAuthStore from '../store/useAuthStore';
 
@@ -33,7 +33,7 @@ export default function Navbar() {
   };
 
   return (
-    <nav style={{
+    <nav className="unmocked-navbar" style={{
       position: 'sticky',
       top: 0,
       zIndex: 100,
@@ -45,138 +45,146 @@ export default function Navbar() {
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'space-between',
-      padding: '0 24px',
-      gap: '16px',
+      padding: '0 10px',
+      gap: '8px',
+      overflowX: 'auto',
+      scrollbarWidth: 'none',
     }}>
       {/* Left Brand + Back to Nudge */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-        <a
-          href="/"
+      <div className="unmocked-nav-left" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, whiteSpace: 'nowrap' }}>
+        <Link
+          to="/"
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            gap: '6px',
+            gap: '4px',
             textDecoration: 'none',
             color: 'var(--text-primary)',
             fontWeight: 700,
-            fontSize: '0.82rem',
-            padding: '7px 12px',
-            borderRadius: '12px',
+            fontSize: '0.78rem',
+            padding: '5px 8px',
+            borderRadius: '10px',
             border: '1px solid var(--border)',
             background: 'var(--surface-raised)',
+            whiteSpace: 'nowrap',
             transition: 'all 0.2s',
           }}
           title="Back to Nudge Timer & Cold Start"
         >
-          <ArrowLeft size={14} style={{ color: 'var(--sage)' }} />
+          <ArrowLeft size={14} style={{ color: 'var(--sage)', flexShrink: 0 }} />
           <span>Nudge</span>
-        </a>
+        </Link>
 
         <div
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}
+          style={{ display: 'flex', alignItems: 'center', gap: '7px', cursor: 'pointer', whiteSpace: 'nowrap' }}
           onClick={() => navigate('/home')}
         >
           <span
             style={{
-              width: '30px',
-              height: '30px',
-              borderRadius: '10px',
+              width: '28px',
+              height: '28px',
+              borderRadius: '9px',
               background: 'var(--sage-soft)',
               border: '1px solid var(--sage-border)',
               color: 'var(--sage)',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
+              flexShrink: 0,
             }}
           >
-            <BookOpen size={15} />
+            <BookOpen size={14} />
           </span>
-          <span style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
+          <span className="unmocked-nav-brand-text" style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>
             UnMocked Pro
           </span>
         </div>
       </div>
 
       {/* Center Navigation Links */}
-      <div style={{ display: 'flex', gap: '24px', height: '100%', alignItems: 'center' }}>
+      <div className="unmocked-nav-links" style={{ display: 'flex', gap: '10px', height: '100%', alignItems: 'center', flexShrink: 0, whiteSpace: 'nowrap' }}>
         <NavLink
           to="/home"
           style={({ isActive }) => ({
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
+            gap: '5px',
             textDecoration: 'none',
-            fontSize: '0.88rem',
+            fontSize: '0.84rem',
             color: isActive ? 'var(--sage)' : 'var(--text-secondary)',
             fontWeight: isActive ? 700 : 600,
             borderBottom: isActive ? '2px solid var(--sage)' : '2px solid transparent',
             height: '100%',
+            whiteSpace: 'nowrap',
             transition: 'all 0.2s',
           })}
         >
-          <Home size={16} /> Home
+          <Home size={15} /> Home
         </NavLink>
         <NavLink
           to="/leaderboard"
           style={({ isActive }) => ({
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
+            gap: '5px',
             textDecoration: 'none',
-            fontSize: '0.88rem',
+            fontSize: '0.84rem',
             color: isActive ? 'var(--sage)' : 'var(--text-secondary)',
             fontWeight: isActive ? 700 : 600,
             borderBottom: isActive ? '2px solid var(--sage)' : '2px solid transparent',
             height: '100%',
+            whiteSpace: 'nowrap',
             transition: 'all 0.2s',
           })}
         >
-          <Trophy size={16} /> Leaderboard
+          <Trophy size={15} /> Leaderboard
         </NavLink>
         <NavLink
           to="/profile"
           style={({ isActive }) => ({
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
+            gap: '5px',
             textDecoration: 'none',
-            fontSize: '0.88rem',
+            fontSize: '0.84rem',
             color: isActive ? 'var(--sage)' : 'var(--text-secondary)',
             fontWeight: isActive ? 700 : 600,
             borderBottom: isActive ? '2px solid var(--sage)' : '2px solid transparent',
             height: '100%',
+            whiteSpace: 'nowrap',
             transition: 'all 0.2s',
           })}
         >
-          <User size={16} /> Profile
+          <User size={15} /> Profile
         </NavLink>
         <NavLink
           to="/settings"
           style={({ isActive }) => ({
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
+            gap: '5px',
             textDecoration: 'none',
-            fontSize: '0.88rem',
+            fontSize: '0.84rem',
             color: isActive ? 'var(--sage)' : 'var(--text-secondary)',
             fontWeight: isActive ? 700 : 600,
             borderBottom: isActive ? '2px solid var(--sage)' : '2px solid transparent',
             height: '100%',
+            whiteSpace: 'nowrap',
             transition: 'all 0.2s',
           })}
         >
-          <Settings size={16} /> Settings
+          <Settings size={15} /> Settings
         </NavLink>
       </div>
 
       {/* Right User & Quick Actions */}
       {currentUser?.name && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div className="unmocked-nav-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, whiteSpace: 'nowrap' }}>
           <button
             type="button"
             onClick={() => setIsDark(prev => !prev)}
             className="btn btn-glass"
-            style={{ padding: '7px 10px', fontSize: '0.8rem', borderRadius: '10px' }}
+            style={{ padding: '6px 9px', fontSize: '0.78rem', borderRadius: '10px', flexShrink: 0 }}
             title={isDark ? 'Switch to Off-White light mode' : 'Switch to Deep Sage mode'}
           >
             {isDark ? <Sun size={15} /> : <Moon size={15} />}
@@ -185,16 +193,16 @@ export default function Navbar() {
           <button
             onClick={() => navigate('/chess')}
             className="btn btn-glass"
-            style={{ padding: '7px 12px', fontSize: '0.8rem', borderRadius: '10px' }}
+            style={{ padding: '6px 10px', fontSize: '0.78rem', borderRadius: '10px', whiteSpace: 'nowrap', flexShrink: 0 }}
           >
             Chess
           </button>
           <button
             onClick={() => navigate('/home?step=8')}
             className="btn btn-glass"
-            style={{ padding: '7px 12px', fontSize: '0.8rem', borderRadius: '10px' }}
+            style={{ padding: '6px 10px', fontSize: '0.78rem', borderRadius: '10px', whiteSpace: 'nowrap', flexShrink: 0 }}
           >
-            <Zap size={14} style={{ color: 'var(--tomato)' }} />
+            <Zap size={14} style={{ color: 'var(--tomato)', flexShrink: 0 }} />
             <span>Quiz Duel</span>
           </button>
 
@@ -203,18 +211,20 @@ export default function Navbar() {
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '8px',
-              padding: '4px 10px 4px 4px',
+              gap: '7px',
+              padding: '3px 10px 3px 3px',
               borderRadius: '999px',
               background: 'var(--surface-raised)',
               border: '1px solid var(--border)',
               cursor: 'pointer',
+              flexShrink: 0,
             }}
+            title={currentUser.name}
           >
             <div
               style={{
-                width: '30px',
-                height: '30px',
+                width: '28px',
+                height: '28px',
                 borderRadius: '50%',
                 backgroundColor: 'var(--sage)',
                 color: '#ffffff',
@@ -222,12 +232,21 @@ export default function Navbar() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 fontWeight: 800,
-                fontSize: '0.82rem',
+                fontSize: '0.8rem',
+                flexShrink: 0,
               }}
             >
               {currentUser.name.charAt(0).toUpperCase()}
             </div>
-            <span style={{ color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
+            <span className="unmocked-nav-user-name" style={{
+              color: 'var(--text-primary)',
+              fontWeight: 600,
+              fontSize: '0.78rem',
+              maxWidth: '96px',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}>
               {currentUser.name}
             </span>
           </div>

@@ -1,21 +1,12 @@
-import nodemailer from 'nodemailer';
+const nodemailer = require('nodemailer');
 
-export interface SendOtpMailResult {
-  sent: boolean;
-  reason?: string;
-}
-
-export async function sendPasswordResetOtpEmail(
-  recipientEmail: string,
-  recipientName: string,
-  otp: string
-): Promise<SendOtpMailResult> {
+async function sendPasswordResetOtpEmail(recipientEmail, recipientName, otp) {
   const user = process.env.SMTP_USER || process.env.IMAP_USER || '';
   const pass = process.env.SMTP_PASS || process.env.IMAP_PASS || '';
   const host = process.env.SMTP_HOST || 'smtp.gmail.com';
   const port = Number(process.env.SMTP_PORT || '465');
 
-  if (!user || !pass || user.includes('your-email')) {
+  if (!user || !pass || user.includes('your-email') || user.includes('your-study-mailbox')) {
     console.warn(
       `[Nudge Mailer] SMTP credentials not configured. Dev OTP for ${recipientEmail}: ${otp}`
     );
@@ -37,7 +28,7 @@ export async function sendPasswordResetOtpEmail(
       </div>
       <h2 style="margin: 0 0 10px 0; font-size: 20px;">Password Reset OTP</h2>
       <p style="margin: 0 0 18px 0; color: #536356; font-size: 14px; line-height: 1.5;">
-        Hi ${recipientName || 'there'}, use this 6-digit verification code to reset your Nudge & UnMocked Pro password. It expires in <strong>10 minutes</strong>.
+        Hi ${recipientName || 'there'}, use this 6-digit verification code to reset your Nudge &amp; UnMocked Pro password. It expires in <strong>10 minutes</strong>.
       </p>
       <div style="background: #ffffff; border: 2px solid #4e7355; border-radius: 14px; padding: 18px; text-align: center; font-size: 32px; font-weight: 900; letter-spacing: 8px; color: #18221b; font-family: monospace;">
         ${otp}
@@ -58,3 +49,5 @@ export async function sendPasswordResetOtpEmail(
 
   return { sent: true };
 }
+
+module.exports = { sendPasswordResetOtpEmail };

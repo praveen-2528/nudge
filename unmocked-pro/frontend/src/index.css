@@ -140,6 +140,8 @@ body {
 }
 
 body.unmocked-exam-ui {
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
   background-color: #0f172a;
   color: #f8fafc;
   background-image:
@@ -385,6 +387,33 @@ body.nudge-match .q-renderer {
 @media (max-width: 768px) {
   body.nudge-match .glass-panel {
     border-radius: 16px;
+  }
+}
+
+@media (max-width: 980px) {
+  .unmocked-navbar {
+    padding: 0 10px !important;
+    gap: 6px !important;
+  }
+  .unmocked-nav-left,
+  .unmocked-nav-actions {
+    gap: 6px !important;
+  }
+  .unmocked-nav-links {
+    gap: 8px !important;
+  }
+  .unmocked-nav-links a {
+    font-size: 0.78rem !important;
+  }
+  .unmocked-nav-brand-text {
+    font-size: 0.84rem !important;
+  }
+  .unmocked-nav-actions button {
+    padding: 5px 7px !important;
+    font-size: 0.74rem !important;
+  }
+  .unmocked-nav-user-name {
+    display: none !important;
   }
 }
 
