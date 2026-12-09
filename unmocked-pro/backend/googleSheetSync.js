@@ -72,6 +72,9 @@ function buildGoogleSheetCsvUrls(rawUrl) {
     }
     candidates.push(`https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv`);
     candidates.push(
+      `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=Daily_Payloads`
+    );
+    candidates.push(
       `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv${gid ? `&gid=${gid}` : ''}`
     );
     return [...new Set(candidates)];
@@ -171,72 +174,42 @@ async function resolveConfiguredSheetUrl(dbGet) {
   return String(process.env.GOOGLE_SHEET_URL || '').trim();
 }
 
-async function fetchCsvWithFallback(sheetUrl) {
-  const csvUrls = buildGoogleSheetCsvUrls(sheetUrl);
-  let lastError = null;
+async function fetchSingleCsv(csvUrl) {
+  const response = await fetch(csvUrl, {
+    method: 'GET',
+    redirect: 'follow',
+    headers: {
+      'User-Agent': 'NudgeUnMockedSheetSync/1.0',
+      Accept: 'text/csv, text/plain, */*',
+    },
+    signal: AbortSignal.timeout(20000),
+  });
 
-  for (const csvUrl of csvUrls) {
-    const response = await fetch(csvUrl, {
-      method: 'GET',
-      redirect: 'follow',
-      headers: {
-        'User-Agent': 'NudgeUnMockedSheetSync/1.0',
-        Accept: 'text/csv, text/plain, */*',
-      },
-      signal: AbortSignal.timeout(20000),
-    });
-
-    if (!response.ok) {
-      if (response.status === 401 || response.status === 403) {
-        throw new Error("Google Sheet is not public (401/403). Set Share access to 'Anyone with the link -> Viewer'.");
-      }
-      lastError = new Error(`Failed to fetch Google Sheet CSV (HTTP ${response.status}).`);
-      continue;
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      const authErr = new Error("Google Sheet is not public (401/403). Set Share access to 'Anyone with the link -> Viewer'.");
+      authErr.isAuthError = true;
+      throw authErr;
     }
-
-    const csvText = await response.text();
-    if (/^\s*<!doctype\s+html|^\s*<html/i.test(csvText) || response.url.includes('accounts.google.com')) {
-      lastError = new Error("Google Sheet returned an HTML/login page instead of CSV. Set Share access to 'Anyone with the link -> Viewer'.");
-      continue;
-    }
-
-    return csvText;
+    throw new Error(`Failed to fetch Google Sheet CSV (HTTP ${response.status}).`);
   }
 
-  throw lastError || new Error('Failed to fetch Google Sheet CSV.');
+  const csvText = await response.text();
+  if (/^\s*<!doctype\s+html|^\s*<html/i.test(csvText) || response.url.includes('accounts.google.com')) {
+    throw new Error("Google Sheet returned an HTML/login page instead of CSV. Set Share access to 'Anyone with the link -> Viewer'.");
+  }
+
+  return csvText;
 }
 
-async function syncGoogleSheetOnce(dbAccess, options = {}) {
-  const sheetUrl = String(options.sheetUrl || (await resolveConfiguredSheetUrl(dbAccess.dbGet)) || '').trim();
-  if (!sheetUrl) {
-    return {
-      ok: false,
-      skipped: true,
-      source: 'google_sheet',
-      reason: 'GOOGLE_SHEET_URL is not configured',
-      rowsScanned: 0,
-      imported: 0,
-      dates: [],
-    };
-  }
-
-  const csvText = await fetchCsvWithFallback(sheetUrl);
-
+function extractPacksFromCsv(csvText, lookbackDays = 0) {
   const rows = parseCsvRows(csvText);
   if (rows.length === 0) {
-    return {
-      ok: true,
-      skipped: false,
-      source: 'google_sheet',
-      rowsScanned: 0,
-      imported: 0,
-      dates: [],
-    };
+    return { rowsScanned: 0, skippedInvalid: 0, items: [] };
   }
 
   const layout = detectColumns(rows[0]);
   const dataRows = layout.hasHeader ? rows.slice(1) : rows;
-  const lookbackDays = Number(options.lookbackDays ?? process.env.GOOGLE_SHEET_LOOKBACK_DAYS ?? '0');
 
   let cutoffDateStr = '';
   if (lookbackDays > 0) {
@@ -245,9 +218,8 @@ async function syncGoogleSheetOnce(dbAccess, options = {}) {
     cutoffDateStr = cutoff.toISOString().slice(0, 10);
   }
 
-  let imported = 0;
   let skippedInvalid = 0;
-  const datesSet = new Set();
+  const items = [];
 
   for (const r of dataRows) {
     const fallbackDate = layout.dateCol >= 0 ? normalizeSheetDate(r[layout.dateCol]) : '';
@@ -255,9 +227,14 @@ async function syncGoogleSheetOnce(dbAccess, options = {}) {
 
     let jsonCell = layout.jsonCol >= 0 ? String(r[layout.jsonCol] || '').trim() : '';
     if (!jsonCell) {
-      jsonCell = r
-        .map((c) => String(c || '').trim())
-        .find((c) => c.includes('{') && /cold_start_by_subject|current_affairs|main_topic|warmup_questions|exam_name/.test(c)) || '';
+      jsonCell =
+        r
+          .map((c) => String(c || '').trim())
+          .find(
+            (c) =>
+              c.includes('{') &&
+              /cold_start_by_subject|current_affairs|main_topic|warmup_questions|exam_name/.test(c)
+          ) || '';
     }
 
     if (!jsonCell) {
@@ -279,25 +256,87 @@ async function syncGoogleSheetOnce(dbAccess, options = {}) {
       continue;
     }
 
-    await saveDailyPackToDb(dbAccess, pack, {
-      subject: pack.mainTopic || subjectHint || 'Google Sheet Daily Brief',
-      sender: 'google_sheet',
-    });
-
-    imported += 1;
-    datesSet.add(pack.packDate);
+    items.push({ pack, subjectHint });
   }
 
-  const dates = Array.from(datesSet).sort().reverse();
   return {
-    ok: true,
-    skipped: false,
-    source: 'google_sheet',
     rowsScanned: dataRows.length,
-    imported,
     skippedInvalid,
-    dates,
+    items,
   };
+}
+
+async function syncGoogleSheetOnce(dbAccess, options = {}) {
+  const sheetUrl = String(options.sheetUrl || (await resolveConfiguredSheetUrl(dbAccess.dbGet)) || '').trim();
+  if (!sheetUrl) {
+    return {
+      ok: false,
+      skipped: true,
+      source: 'google_sheet',
+      reason: 'GOOGLE_SHEET_URL is not configured',
+      rowsScanned: 0,
+      imported: 0,
+      dates: [],
+    };
+  }
+
+  const csvUrls = buildGoogleSheetCsvUrls(sheetUrl);
+  const lookbackDays = Number(options.lookbackDays ?? process.env.GOOGLE_SHEET_LOOKBACK_DAYS ?? '0');
+
+  let lastError = null;
+  let lastValidSummary = null;
+
+  for (const csvUrl of csvUrls) {
+    let csvText;
+    try {
+      csvText = await fetchSingleCsv(csvUrl);
+    } catch (err) {
+      if (err?.isAuthError) throw err;
+      lastError = err;
+      continue;
+    }
+
+    const parsed = extractPacksFromCsv(csvText, lookbackDays);
+    if (parsed.items.length === 0) {
+      lastValidSummary = parsed;
+      continue;
+    }
+
+    let imported = 0;
+    const datesSet = new Set();
+    for (const { pack, subjectHint } of parsed.items) {
+      await saveDailyPackToDb(dbAccess, pack, {
+        subject: pack.mainTopic || subjectHint || 'Google Sheet Daily Brief',
+        sender: 'google_sheet',
+      });
+      imported += 1;
+      datesSet.add(pack.packDate);
+    }
+
+    return {
+      ok: true,
+      skipped: false,
+      source: 'google_sheet',
+      rowsScanned: parsed.rowsScanned,
+      imported,
+      skippedInvalid: parsed.skippedInvalid,
+      dates: Array.from(datesSet).sort().reverse(),
+    };
+  }
+
+  if (lastValidSummary) {
+    return {
+      ok: true,
+      skipped: false,
+      source: 'google_sheet',
+      rowsScanned: lastValidSummary.rowsScanned,
+      imported: 0,
+      skippedInvalid: lastValidSummary.skippedInvalid,
+      dates: [],
+    };
+  }
+
+  throw lastError || new Error('Failed to fetch Google Sheet CSV.');
 }
 
 module.exports = {
