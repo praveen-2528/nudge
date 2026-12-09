@@ -63,6 +63,8 @@ export default function NudgeHome() {
   const [isAuthChecked, setIsAuthChecked] = useState<boolean>(false);
   const [user, setUser] = useState<NudgeUser | null>(null);
   const [dailyPacks, setDailyPacks] = useState<DailyPackSummary[]>([]);
+  const [availablePackDates, setAvailablePackDates] = useState<string[]>([]);
+  const [selectedDailyDate, setSelectedDailyDate] = useState<string>('');
   const [syncVersion, setSyncVersion] = useState<number>(0);
   const [recommendation, setRecommendation] = useState<{
     topicId?: string;
@@ -80,10 +82,16 @@ export default function NudgeHome() {
 
   const manualExamOverrideRef = useRef<boolean>(false);
   const hasLoadedThemeRef = useRef<boolean>(false);
+  const selectedDailyDateRef = useRef<string>('');
 
-  const bootstrapWorkspace = useCallback(async () => {
+  const bootstrapWorkspace = useCallback(async (targetDate?: string) => {
     try {
-      const res = await fetch('/api/nudge/bootstrap', { cache: 'no-store' });
+      const requestedDate =
+        typeof targetDate === 'string' && targetDate.trim()
+          ? targetDate.trim()
+          : selectedDailyDateRef.current;
+      const qs = requestedDate ? `?date=${encodeURIComponent(requestedDate)}` : '';
+      const res = await fetch(`/api/nudge/bootstrap${qs}`, { cache: 'no-store' });
       if (!res.ok) return;
       const payload: NudgeBootstrapPayload = await res.json();
       hydrateWorkspaceFromServer(payload);
@@ -91,6 +99,14 @@ export default function NudgeHome() {
       setUser(nextUser);
       useAuthStore.getState().setUser(nextUser);
       setDailyPacks(payload.dailyPacks || []);
+      setAvailablePackDates(payload.availablePackDates || []);
+      const resolvedDate =
+        (typeof targetDate === 'string' && targetDate.trim()) ||
+        payload.dailyPacks?.[0]?.packDate ||
+        payload.availablePackDates?.[0] ||
+        '';
+      selectedDailyDateRef.current = resolvedDate;
+      setSelectedDailyDate(resolvedDate);
 
       if (!manualExamOverrideRef.current) {
         if (payload.user && payload.stats?.preferredExam) {
@@ -401,8 +417,11 @@ export default function NudgeHome() {
                 pinnedTimerTopic={pinnedTimerTopic}
                 user={user}
                 dailyPacks={dailyPacks}
+                availablePackDates={availablePackDates}
+                selectedDailyDate={selectedDailyDate}
+                onSelectDailyDate={(nextDate) => bootstrapWorkspace(nextDate)}
                 syncVersion={syncVersion}
-                onRefreshDaily={bootstrapWorkspace}
+                onRefreshDaily={(targetDate) => bootstrapWorkspace(targetDate)}
                 onSessionSaved={(newTotal) => setAccumulatedTodaySeconds(newTotal)}
                 onTimerRunningChange={setIsHomeTimerRunning}
                 stats={stats}

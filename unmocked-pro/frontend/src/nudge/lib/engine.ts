@@ -830,6 +830,7 @@ export interface DailyPackSummary {
 export interface NudgeBootstrapPayload {
   user: NudgeUser | null;
   dailyPacks?: DailyPackSummary[];
+  availablePackDates?: string[];
   stats?: {
     streakDays: number;
     lastSessionDate: string | null;

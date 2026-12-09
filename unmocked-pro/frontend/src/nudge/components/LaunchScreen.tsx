@@ -41,8 +41,11 @@ interface LaunchScreenProps {
   pinnedTimerTopic?: string;
   user?: NudgeUser | null;
   dailyPacks?: DailyPackSummary[];
+  availablePackDates?: string[];
+  selectedDailyDate?: string;
+  onSelectDailyDate?: (date: string) => Promise<void> | void;
   syncVersion?: number;
-  onRefreshDaily?: () => Promise<void>;
+  onRefreshDaily?: (targetDate?: string) => Promise<void>;
   onSessionSaved?: (newTotalSeconds: number) => void;
   onTimerRunningChange?: (running: boolean) => void;
   stats: {
@@ -63,6 +66,9 @@ export default function LaunchScreen({
   pinnedTimerTopic,
   user = null,
   dailyPacks = [],
+  availablePackDates = [],
+  selectedDailyDate = '',
+  onSelectDailyDate,
   syncVersion = 0,
   onRefreshDaily,
   onSessionSaved,
@@ -212,13 +218,19 @@ export default function LaunchScreen({
         body: JSON.stringify({}),
       });
       const data = await res.json();
-      if (onRefreshDaily) await onRefreshDaily();
+      const newestSynced =
+        Array.isArray(data.dates) &&
+        data.dates[0] &&
+        (!selectedDailyDate || data.dates[0] > selectedDailyDate)
+          ? data.dates[0]
+          : selectedDailyDate || undefined;
+      if (onRefreshDaily) await onRefreshDaily(newestSynced);
       if (data.skipped) {
-        showToast('IMAP not configured in .env yet (using synced & local briefs)');
+        showToast('Google Sheet URL not configured yet (set in /admin -> Daily Sheet)');
       } else if (data.imported > 0) {
-        showToast(`Loaded ${data.imported} daily brief${data.imported > 1 ? 's' : ''} from mailbox`);
+        showToast(`Synced ${data.imported} daily brief${data.imported > 1 ? 's' : ''} from Google Sheet`);
       } else {
-        showToast('Daily mailbox is already up to date');
+        showToast('Google Sheet is already up to date');
       }
     } catch {
       showToast('Could not reach daily sync endpoint');
@@ -267,12 +279,26 @@ export default function LaunchScreen({
                   <IconMail size={14} />
                 </span>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--sage)]">
                       {activeDailyPack
-                        ? `${activeDailyPack.packDate === getTodayKey() ? "Today's Brief" : `Latest Brief (${activeDailyPack.packDate})`} · ${activeDailyPack.examName}`
+                        ? `${activeDailyPack.packDate === getTodayKey() ? "Today's Brief" : `Daily Brief`} · ${activeDailyPack.examName}`
                         : 'Daily Brief'}
                     </span>
+                    {availablePackDates.length > 0 && (
+                      <select
+                        aria-label="Select Daily Brief and CA Date"
+                        value={activeDailyPack?.packDate || selectedDailyDate || availablePackDates[0] || ''}
+                        onChange={(e) => onSelectDailyDate?.(e.target.value)}
+                        className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-lg bg-[var(--surface)] text-[var(--text-primary)] border border-[var(--border)] focus:outline-none focus:border-[var(--sage)] cursor-pointer"
+                      >
+                        {availablePackDates.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     {activeDailyPack && (
                       <span className="text-[10px] font-mono px-1.5 rounded bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)]">
                         {activeDailyPack.warmupQuestions?.length || 0} Qs
@@ -280,20 +306,20 @@ export default function LaunchScreen({
                     )}
                   </div>
                   <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                    {activeDailyPack?.mainTopic || 'Auto-syncs daily study brief & warm-ups via IMAP'}
+                    {activeDailyPack?.mainTopic || 'Auto-syncs daily study brief & Current Affairs from Google Sheet'}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-1.5 flex-shrink-0">
-                {activeCaPack && (
+                {(activeCaPack || availablePackDates.length > 0) && (
                   <button
                     type="button"
                     onClick={() => setIsCaModalOpen(true)}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--sage)] text-white text-[11px] font-bold hover:opacity-95 transition-smooth cursor-pointer shadow-sm"
                   >
                     <IconBookOpen size={12} />
-                    <span>CA ({activeCaPack.currentAffairs?.length || 0})</span>
+                    <span>CA ({activeCaPack?.currentAffairs?.length || 0})</span>
                   </button>
                 )}
                 <button
@@ -451,7 +477,12 @@ export default function LaunchScreen({
       <CurrentAffairsModal
         isOpen={isCaModalOpen}
         onClose={() => setIsCaModalOpen(false)}
-        pack={activeCaPack}
+        pack={activeCaPack || activeDailyPack}
+        availableDates={availablePackDates}
+        selectedDate={activeCaPack?.packDate || activeDailyPack?.packDate || selectedDailyDate || ''}
+        onSelectDate={(d) => onSelectDailyDate?.(d)}
+        onSyncSheet={handleSyncDailyMail}
+        isSyncing={isSyncingMail}
         focusTopics={topics}
         onToggleRead={handleToggleStrike}
         onAddToAgenda={handleAddToAgenda}

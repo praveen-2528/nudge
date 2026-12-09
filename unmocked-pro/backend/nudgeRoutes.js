@@ -343,64 +343,68 @@ function registerNudgeRoutes(app, deps) {
     }
   });
 
+  async function listAvailablePackDates() {
+    const rows = await db.qAll(
+      `SELECT d FROM (
+         SELECT DISTINCT pack_date AS d FROM nudge_daily_packs
+         UNION
+         SELECT DISTINCT date AS d FROM daily_updates
+       )
+       WHERE d IS NOT NULL AND TRIM(d) != ''
+       ORDER BY d DESC`
+    );
+    return rows.map((r) => String(r.d));
+  }
+
+  async function loadDailyPacksForDate(requestedDate) {
+    const loadForExactDate = async (targetDate) => {
+      const packRows = await db.qAll(
+        'SELECT * FROM nudge_daily_packs WHERE pack_date = ? ORDER BY id DESC',
+        [targetDate]
+      );
+      const unmockedRows = await db.qAll(
+        'SELECT * FROM daily_updates WHERE date = ? ORDER BY id DESC',
+        [targetDate]
+      );
+      const nudgePacks = packRows.map(mapPackRow);
+      const unmockedPacks = mapUnmockedUpdateRows(unmockedRows);
+      const packDedupKey = (p) =>
+        `${p.examCategory}::${String(p.examName || '').trim().toLowerCase()}`;
+      const seenPackKeys = new Set(nudgePacks.map(packDedupKey));
+      const merged = [...nudgePacks];
+      for (const up of unmockedPacks) {
+        if (!seenPackKeys.has(packDedupKey(up))) {
+          merged.push(up);
+          seenPackKeys.add(packDedupKey(up));
+        }
+      }
+      return merged;
+    };
+
+    let dailyPacks = await loadForExactDate(requestedDate);
+    if (dailyPacks.length === 0) {
+      const availableDates = await listAvailablePackDates();
+      if (availableDates.length > 0) {
+        dailyPacks = await loadForExactDate(availableDates[0]);
+      }
+    }
+    return dailyPacks;
+  }
+
   // --- Workspace Bootstrap ---
 
   app.get('/api/nudge/bootstrap', async (req, res) => {
     try {
-      const today = String(req.query.date || '') || getTodayDateString();
+      const today = getTodayDateString();
+      const rawDate = String(req.query.date || '').trim();
+      const requestedPackDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : today;
       const user = await getCurrentNudgeUser(req);
 
-      const packRows = await db.qAll(
-        'SELECT * FROM nudge_daily_packs WHERE pack_date = ? ORDER BY id DESC',
-        [today]
-      );
-      const todayUnmocked = await db.qAll(
-        'SELECT * FROM daily_updates WHERE date = ? ORDER BY id DESC',
-        [today]
-      );
-
-      const nudgeTodayPacks = packRows.map(mapPackRow);
-      const unmockedTodayPacks = mapUnmockedUpdateRows(todayUnmocked);
-
-      const packDedupKey = (p) =>
-        `${p.examCategory}::${String(p.examName || '').trim().toLowerCase()}`;
-      const seenPackKeys = new Set(nudgeTodayPacks.map(packDedupKey));
-      let dailyPacks = [...nudgeTodayPacks];
-      for (const up of unmockedTodayPacks) {
-        if (!seenPackKeys.has(packDedupKey(up))) {
-          dailyPacks.push(up);
-          seenPackKeys.add(packDedupKey(up));
-        }
-      }
-
-      if (dailyPacks.length === 0) {
-        const latestNudge = await db.qGet(
-          'SELECT pack_date FROM nudge_daily_packs ORDER BY pack_date DESC LIMIT 1'
-        );
-        const latestUnmocked = await db.qGet(
-          'SELECT date FROM daily_updates ORDER BY date DESC LIMIT 1'
-        );
-        const useUnmockedLatest =
-          latestUnmocked?.date &&
-          (!latestNudge?.pack_date || latestUnmocked.date > latestNudge.pack_date);
-
-        if (useUnmockedLatest && latestUnmocked?.date) {
-          const unmockedRows = await db.qAll(
-            'SELECT * FROM daily_updates WHERE date = ? ORDER BY id DESC',
-            [latestUnmocked.date]
-          );
-          dailyPacks = mapUnmockedUpdateRows(unmockedRows);
-        } else if (latestNudge?.pack_date) {
-          const latestPackRows = await db.qAll(
-            'SELECT * FROM nudge_daily_packs WHERE pack_date = ? ORDER BY id DESC',
-            [latestNudge.pack_date]
-          );
-          dailyPacks = latestPackRows.map(mapPackRow);
-        }
-      }
+      const availablePackDates = await listAvailablePackDates();
+      const dailyPacks = await loadDailyPacksForDate(requestedPackDate);
 
       if (!user) {
-        return res.json({ user: null, dailyPacks });
+        return res.json({ user: null, dailyPacks, availablePackDates });
       }
 
       await db.qRun('INSERT OR IGNORE INTO nudge_user_state (user_id) VALUES (?)', [user.id]);
@@ -442,6 +446,7 @@ function registerNudgeRoutes(app, deps) {
       res.json({
         user,
         dailyPacks,
+        availablePackDates,
         stats: {
           streakDays: stateRow?.streak_days ?? 0,
           lastSessionDate: stateRow?.last_session_date ?? null,
@@ -907,10 +912,16 @@ function registerNudgeRoutes(app, deps) {
 
   app.get('/api/nudge/daily-sync', async (req, res) => {
     try {
+      const requestedDate = String(req.query.date || '').trim();
+      const availableDates = await listAvailablePackDates();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) {
+        const packs = await loadDailyPacksForDate(requestedDate);
+        return res.json({ packs, availableDates, date: requestedDate });
+      }
       const rows = await db.qAll(
-        'SELECT pack_date, exam_category, exam_name, main_topic, subject_name, estimated_minutes, warmup_questions_json, focus_patterns_json, agenda_tasks_json, current_affairs_json, unmocked_blueprint_id, created_at FROM nudge_daily_packs ORDER BY pack_date DESC, id DESC LIMIT 10'
+        'SELECT * FROM nudge_daily_packs ORDER BY pack_date DESC, id DESC LIMIT 20'
       );
-      res.json({ packs: rows });
+      res.json({ packs: rows.map(mapPackRow), availableDates });
     } catch (err) {
       console.error('[Nudge DailySync GET Error]:', err);
       res.status(500).json({ error: 'Failed to load daily packs.' });
@@ -966,13 +977,15 @@ function registerNudgeRoutes(app, deps) {
       );
 
       if (!sheetSyncRes.skipped || sheetUrlOverride || process.env.ENABLE_IMAP_DAILY_SYNC !== 'true') {
-        return res.json(sheetSyncRes);
+        const availableDates = await listAvailablePackDates();
+        return res.json({ ...sheetSyncRes, availableDates });
       }
 
       const syncRes = await syncDailyEmailsOnce({ dbRun: db.qRun, dbAll: db.qAll }, {
         lookbackDays: Number(body.lookbackDays || 2),
       });
-      res.json(syncRes);
+      const availableDates = await listAvailablePackDates();
+      res.json({ ...syncRes, availableDates });
     } catch (err) {
       console.error('[Nudge DailySync POST Error]:', err);
       res.status(500).json({
