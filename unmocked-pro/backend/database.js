@@ -688,11 +688,13 @@ function createConnection() {
             preferred_stage TEXT DEFAULT 'all',
             preferred_energy TEXT DEFAULT 'neutral',
             daily_goal_seconds INTEGER DEFAULT 14400,
+            active_timer_json TEXT,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users (id)
           )
         `);
         conn.run("ALTER TABLE nudge_user_state ADD COLUMN preferred_stage TEXT DEFAULT 'all'", () => {});
+        conn.run('ALTER TABLE nudge_user_state ADD COLUMN active_timer_json TEXT', () => {});
 
         conn.run(`
           CREATE TABLE IF NOT EXISTS nudge_study_sessions (

@@ -4,7 +4,12 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { DailyStudyLog } from '../types';
 import {
   getDailyStudyLog,
+  getSavedActiveTimer,
+  getTodayKey,
+  PersistedTimerState,
   recordStudySession,
+  saveActiveTimerLocal,
+  syncActiveTimerToServer,
   updateDailyGoal,
   NudgeUser,
 } from '../lib/engine';
@@ -68,8 +73,10 @@ export default function HomeTimerPanel({
   });
   const [timerMode, setTimerMode] = useState<'countdown' | 'stopwatch'>('countdown');
   const [countdownDuration, setCountdownDuration] = useState<number>(25 * 60);
-  const [elapsedOrRemaining, setElapsedOrRemaining] = useState<number>(25 * 60);
+  const [accumulatedRunSeconds, setAccumulatedRunSeconds] = useState<number>(0);
   const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [startedAtMs, setStartedAtMs] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [isEditingTopic, setIsEditingTopic] = useState<boolean>(false);
   const [draftTopic, setDraftTopic] = useState<string>(activeTopicTag);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -77,14 +84,182 @@ export default function HomeTimerPanel({
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastTickedSecondRef = useRef<number | null>(null);
+  const completingRef = useRef<boolean>(false);
+  const handledArchiveKeyRef = useRef<string | null>(null);
+  const activeTopicRef = useRef<string>(activeTopicTag);
+  const onActiveTopicChangeRef = useRef(onActiveTopicChange);
+  const onSessionSavedRef = useRef(onSessionSaved);
+  const latestSnapshotRef = useRef<PersistedTimerState | null>(null);
 
   useEffect(() => {
-    setDailyLog(getDailyStudyLog());
-  }, [syncVersion]);
-
-  useEffect(() => {
+    activeTopicRef.current = activeTopicTag;
     setDraftTopic(activeTopicTag);
   }, [activeTopicTag]);
+
+  useEffect(() => {
+    onActiveTopicChangeRef.current = onActiveTopicChange;
+  }, [onActiveTopicChange]);
+
+  useEffect(() => {
+    onSessionSavedRef.current = onSessionSaved;
+  }, [onSessionSaved]);
+
+  const buildSnapshot = useCallback(
+    (params: {
+      mode: 'countdown' | 'stopwatch';
+      countdownDuration: number;
+      accumulatedRunSeconds: number;
+      isRunning: boolean;
+      startedAtMs: number | null;
+      topicTag: string;
+    }): PersistedTimerState | null => {
+      if (!params.isRunning && params.accumulatedRunSeconds <= 0) {
+        return null;
+      }
+      return {
+        date: getTodayKey(),
+        mode: params.mode,
+        countdownDuration: params.countdownDuration,
+        accumulatedRunSeconds: Math.max(0, Math.floor(params.accumulatedRunSeconds)),
+        isRunning: params.isRunning,
+        startedAtMs: params.isRunning ? params.startedAtMs : null,
+        topicTag: (params.topicTag || 'Focused Study').trim() || 'Focused Study',
+        updatedAtMs: Date.now(),
+      };
+    },
+    []
+  );
+
+  const liveRunSeconds =
+    isRunning && startedAtMs !== null
+      ? Math.max(0, Math.floor((nowMs - startedAtMs) / 1000))
+      : 0;
+  const rawElapsedSeconds = accumulatedRunSeconds + liveRunSeconds;
+  const unsavedElapsedSeconds =
+    timerMode === 'countdown'
+      ? Math.min(countdownDuration, Math.max(0, rawElapsedSeconds))
+      : Math.max(0, rawElapsedSeconds);
+  const elapsedOrRemaining =
+    timerMode === 'countdown'
+      ? Math.max(0, countdownDuration - unsavedElapsedSeconds)
+      : unsavedElapsedSeconds;
+
+  latestSnapshotRef.current = buildSnapshot({
+    mode: timerMode,
+    countdownDuration,
+    accumulatedRunSeconds,
+    isRunning,
+    startedAtMs,
+    topicTag: activeTopicTag,
+  });
+
+  useEffect(() => {
+    const today = getTodayKey();
+    const now = Date.now();
+    const saved = getSavedActiveTimer(user?.id);
+
+    if (!saved) {
+      setDailyLog(getDailyStudyLog());
+      setIsRunning(false);
+      setStartedAtMs(null);
+      setAccumulatedRunSeconds(0);
+      setNowMs(now);
+      completingRef.current = false;
+      return;
+    }
+
+    const archiveKey = `${saved.date}:${saved.updatedAtMs}:${user?.id ?? 'guest'}`;
+    const rawSavedElapsed =
+      (saved.accumulatedRunSeconds || 0) +
+      (saved.isRunning && saved.startedAtMs !== null
+        ? Math.max(0, Math.floor((now - saved.startedAtMs) / 1000))
+        : 0);
+
+    if (saved.date !== today) {
+      if (handledArchiveKeyRef.current !== archiveKey) {
+        handledArchiveKeyRef.current = archiveKey;
+        const priorDuration = Math.max(60, saved.countdownDuration || 25 * 60);
+        const boundedElapsed =
+          saved.mode === 'countdown'
+            ? Math.min(priorDuration, Math.max(0, rawSavedElapsed))
+            : Math.max(0, rawSavedElapsed);
+        if (boundedElapsed >= 10) {
+          recordStudySession(
+            boundedElapsed,
+            saved.topicTag || activeTopicRef.current || 'Focused Study',
+            saved.mode,
+            saved.date
+          );
+        }
+        saveActiveTimerLocal(null, user?.id);
+        syncActiveTimerToServer(null);
+      }
+      setDailyLog(getDailyStudyLog());
+      setIsRunning(false);
+      setStartedAtMs(null);
+      setAccumulatedRunSeconds(0);
+      setNowMs(now);
+      completingRef.current = false;
+      return;
+    }
+
+    const targetDuration = Math.max(60, saved.countdownDuration || 25 * 60);
+    if (saved.mode === 'countdown' && saved.isRunning && rawSavedElapsed >= targetDuration) {
+      if (handledArchiveKeyRef.current !== archiveKey) {
+        handledArchiveKeyRef.current = archiveKey;
+        const completed = recordStudySession(
+          targetDuration,
+          saved.topicTag || activeTopicRef.current || 'Focused Study',
+          'countdown',
+          saved.date
+        );
+        saveActiveTimerLocal(null, user?.id);
+        syncActiveTimerToServer(null);
+        setDailyLog({ ...completed });
+        onSessionSavedRef.current?.(completed.totalSeconds);
+        const mins = Math.max(1, Math.round(targetDuration / 60));
+        setSavedNotice(
+          `Completed & logged ${mins}m on "${saved.topicTag || activeTopicRef.current || 'Focused Study'}"`
+        );
+        setTimeout(() => setSavedNotice(null), 3600);
+      } else {
+        setDailyLog(getDailyStudyLog());
+      }
+      setTimerMode('countdown');
+      setCountdownDuration(targetDuration);
+      setIsRunning(false);
+      setStartedAtMs(null);
+      setAccumulatedRunSeconds(0);
+      setNowMs(now);
+      completingRef.current = false;
+      return;
+    }
+
+    completingRef.current = false;
+    setDailyLog(getDailyStudyLog());
+    setTimerMode(saved.mode === 'stopwatch' ? 'stopwatch' : 'countdown');
+    setCountdownDuration(targetDuration);
+    setAccumulatedRunSeconds(Math.max(0, Math.floor(saved.accumulatedRunSeconds || 0)));
+    setStartedAtMs(saved.isRunning && saved.startedAtMs ? saved.startedAtMs : null);
+    setIsRunning(Boolean(saved.isRunning && saved.startedAtMs));
+    setNowMs(now);
+    if (saved.topicTag && saved.topicTag.trim() && saved.topicTag !== activeTopicRef.current) {
+      onActiveTopicChangeRef.current(saved.topicTag);
+    }
+  }, [syncVersion, user?.id]);
+
+  useEffect(() => {
+    const flushOnHide = () => {
+      const snap = latestSnapshotRef.current;
+      if (snap) {
+        const stamped = { ...snap, updatedAtMs: Date.now() };
+        saveActiveTimerLocal(stamped, user?.id);
+        syncActiveTimerToServer(stamped, true);
+      }
+    };
+    window.addEventListener('pagehide', flushOnHide);
+    return () => window.removeEventListener('pagehide', flushOnHide);
+  }, [user?.id]);
 
   useEffect(() => {
     onTimerRunningChange?.(isRunning);
@@ -92,11 +267,22 @@ export default function HomeTimerPanel({
 
   const handleCompleteSession = useCallback(
     (overrideSeconds?: number) => {
-      setIsRunning(false);
-      const secondsStudied =
+      const now = Date.now();
+      const liveSegmentSeconds =
+        isRunning && startedAtMs !== null ? Math.max(0, Math.floor((now - startedAtMs) / 1000)) : 0;
+      const totalElapsedNow =
         timerMode === 'countdown'
-          ? overrideSeconds || countdownDuration - elapsedOrRemaining
-          : elapsedOrRemaining;
+          ? Math.min(countdownDuration, accumulatedRunSeconds + liveSegmentSeconds)
+          : accumulatedRunSeconds + liveSegmentSeconds;
+      const secondsStudied =
+        typeof overrideSeconds === 'number' ? overrideSeconds : totalElapsedNow;
+
+      setIsRunning(false);
+      setStartedAtMs(null);
+      setAccumulatedRunSeconds(0);
+      setNowMs(now);
+      saveActiveTimerLocal(null, user?.id);
+      syncActiveTimerToServer(null);
 
       if (secondsStudied >= 10) {
         const updated = recordStudySession(secondsStudied, activeTopicTag || 'Focused Study', timerMode);
@@ -109,27 +295,42 @@ export default function HomeTimerPanel({
         setSavedNotice('Study at least 10 seconds to save a log block.');
         setTimeout(() => setSavedNotice(null), 2600);
       }
-
-      setElapsedOrRemaining(timerMode === 'countdown' ? countdownDuration : 0);
     },
-    [timerMode, countdownDuration, elapsedOrRemaining, activeTopicTag, onSessionSaved]
+    [
+      isRunning,
+      startedAtMs,
+      timerMode,
+      countdownDuration,
+      accumulatedRunSeconds,
+      user?.id,
+      activeTopicTag,
+      onSessionSaved,
+    ]
   );
 
   useEffect(() => {
-    if (!isRunning) return;
-    timerRef.current = setInterval(() => {
-      setElapsedOrRemaining(prev => {
-        if (timerMode === 'countdown') {
-          return prev <= 1 ? 0 : prev - 1;
-        }
-        return prev + 1;
+    if (!isRunning || startedAtMs === null) return;
+
+    const updateTick = () => {
+      const currentNow = Date.now();
+      setNowMs((prev) => {
+        const prevSec = Math.floor((prev - startedAtMs) / 1000);
+        const nextSec = Math.floor((currentNow - startedAtMs) / 1000);
+        return prevSec !== nextSec ? currentNow : prev;
       });
-    }, 1000);
+    };
+
+    updateTick();
+    timerRef.current = setInterval(updateTick, 250);
+    document.addEventListener('visibilitychange', updateTick);
+    window.addEventListener('focus', updateTick);
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
+      document.removeEventListener('visibilitychange', updateTick);
+      window.removeEventListener('focus', updateTick);
     };
-  }, [isRunning, timerMode]);
+  }, [isRunning, startedAtMs]);
 
   useEffect(() => {
     if (!isRunning) {
@@ -147,22 +348,62 @@ export default function HomeTimerPanel({
   }, [isRunning, elapsedOrRemaining, tickSoundEnabled]);
 
   useEffect(() => {
-    if (isRunning && timerMode === 'countdown' && elapsedOrRemaining === 0) {
+    if (
+      isRunning &&
+      !completingRef.current &&
+      timerMode === 'countdown' &&
+      rawElapsedSeconds >= countdownDuration
+    ) {
+      completingRef.current = true;
       if (tickSoundEnabled) playSessionChime();
       handleCompleteSession(countdownDuration);
     }
-  }, [isRunning, timerMode, elapsedOrRemaining, countdownDuration, tickSoundEnabled, handleCompleteSession]);
+  }, [isRunning, timerMode, rawElapsedSeconds, countdownDuration, tickSoundEnabled, handleCompleteSession]);
 
   const handleToggleRunning = () => {
-    const nextRunning = !isRunning;
-    if (nextRunning) {
+    const now = Date.now();
+    if (!isRunning) {
+      completingRef.current = false;
       unlockClockAudio();
+      const nextSnapshot = buildSnapshot({
+        mode: timerMode,
+        countdownDuration,
+        accumulatedRunSeconds,
+        isRunning: true,
+        startedAtMs: now,
+        topicTag: activeTopicTag,
+      });
+      setStartedAtMs(now);
+      setNowMs(now);
+      setIsRunning(true);
+      saveActiveTimerLocal(nextSnapshot, user?.id);
+      syncActiveTimerToServer(nextSnapshot);
       if (tickSoundEnabled) {
         playClockTick(elapsedOrRemaining);
       }
       lastTickedSecondRef.current = elapsedOrRemaining;
+      return;
     }
-    setIsRunning(nextRunning);
+
+    const segment = startedAtMs !== null ? Math.max(0, Math.floor((now - startedAtMs) / 1000)) : 0;
+    const nextAccumulated =
+      timerMode === 'countdown'
+        ? Math.min(countdownDuration, accumulatedRunSeconds + segment)
+        : accumulatedRunSeconds + segment;
+    const nextSnapshot = buildSnapshot({
+      mode: timerMode,
+      countdownDuration,
+      accumulatedRunSeconds: nextAccumulated,
+      isRunning: false,
+      startedAtMs: null,
+      topicTag: activeTopicTag,
+    });
+    setIsRunning(false);
+    setStartedAtMs(null);
+    setAccumulatedRunSeconds(nextAccumulated);
+    setNowMs(now);
+    saveActiveTimerLocal(nextSnapshot, user?.id);
+    syncActiveTimerToServer(nextSnapshot);
   };
 
   const handleToggleTickSound = () => {
@@ -175,23 +416,52 @@ export default function HomeTimerPanel({
     }
   };
 
+  const clearActiveBlockState = (stopRunning: boolean) => {
+    completingRef.current = false;
+    if (stopRunning) setIsRunning(false);
+    setAccumulatedRunSeconds(0);
+    setStartedAtMs(null);
+    setNowMs(Date.now());
+    saveActiveTimerLocal(null, user?.id);
+    syncActiveTimerToServer(null);
+  };
+
+  const commitTopicEdit = () => {
+    const cleaned = draftTopic.trim();
+    if (cleaned) {
+      onActiveTopicChange(cleaned);
+      const nextSnap = buildSnapshot({
+        mode: timerMode,
+        countdownDuration,
+        accumulatedRunSeconds,
+        isRunning,
+        startedAtMs,
+        topicTag: cleaned,
+      });
+      if (nextSnap) {
+        saveActiveTimerLocal(nextSnap, user?.id);
+        syncActiveTimerToServer(nextSnap);
+      }
+    }
+    setIsEditingTopic(false);
+  };
+
   const handleModeSwitch = (mode: 'countdown' | 'stopwatch') => {
     if (isRunning) return;
     setTimerMode(mode);
-    setElapsedOrRemaining(mode === 'countdown' ? countdownDuration : 0);
+    clearActiveBlockState(false);
   };
 
   const handlePresetSelect = (sec: number) => {
     if (isRunning) return;
     setCountdownDuration(sec);
     if (timerMode === 'countdown') {
-      setElapsedOrRemaining(sec);
+      clearActiveBlockState(false);
     }
   };
 
   const handleReset = () => {
-    setIsRunning(false);
-    setElapsedOrRemaining(timerMode === 'countdown' ? countdownDuration : 0);
+    clearActiveBlockState(true);
   };
 
   const handleGoalChange = (hrs: number) => {
@@ -201,20 +471,29 @@ export default function HomeTimerPanel({
 
   const progressFraction =
     timerMode === 'countdown'
-      ? Math.max(0, Math.min(1, (countdownDuration - elapsedOrRemaining) / Math.max(1, countdownDuration)))
-      : Math.min(1, (elapsedOrRemaining % 3600) / 3600);
+      ? Math.max(0, Math.min(1, unsavedElapsedSeconds / Math.max(1, countdownDuration)))
+      : Math.min(1, (unsavedElapsedSeconds % 3600) / 3600);
 
+  const displayedTodaySeconds = dailyLog.totalSeconds + unsavedElapsedSeconds;
   const goalHours = Math.max(1, Math.round(dailyLog.dailyGoalSeconds / 3600));
-  const goalProgress = Math.min(100, Math.round((dailyLog.totalSeconds / Math.max(1, dailyLog.dailyGoalSeconds)) * 100));
-  const formatHoursMins = (secs: number) => {
-    const h = Math.floor(secs / 3600);
-    const m = Math.floor((secs % 3600) / 60);
+  const goalProgressFloat = Math.min(
+    100,
+    (displayedTodaySeconds / Math.max(1, dailyLog.dailyGoalSeconds)) * 100
+  );
+  const goalProgress = Math.min(100, Math.round(goalProgressFloat));
+  const goalProgressLabel =
+    displayedTodaySeconds > 0 && goalProgress === 0 ? '<1' : String(goalProgress);
+  const formatTodayStudyTime = (secs: number) => {
+    const safe = Math.max(0, Math.floor(secs));
+    const h = Math.floor(safe / 3600);
+    const m = Math.floor((safe % 3600) / 60);
+    const s = safe % 60;
     if (h > 0) return `${h}h ${m}m`;
-    return `${m}m`;
+    if (m > 0) return `${m}m ${String(s).padStart(2, '0')}s`;
+    return `${s}s`;
   };
 
-  const hasStartedBlock =
-    isRunning || (timerMode === 'countdown' ? elapsedOrRemaining < countdownDuration : elapsedOrRemaining > 0);
+  const hasStartedBlock = isRunning || unsavedElapsedSeconds > 0;
 
   return (
     <div className="md:col-span-6 flex flex-col justify-between rounded-3xl bg-[var(--surface-glass)] backdrop-blur-[4px] border border-[var(--border)] p-5 lg:p-7 shadow-sm">
@@ -283,8 +562,7 @@ export default function HomeTimerPanel({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (draftTopic.trim()) onActiveTopicChange(draftTopic.trim());
-                setIsEditingTopic(false);
+                commitTopicEdit();
               }}
               className="flex items-center gap-1.5"
             >
@@ -292,10 +570,7 @@ export default function HomeTimerPanel({
                 type="text"
                 value={draftTopic}
                 onChange={(e) => setDraftTopic(e.target.value)}
-                onBlur={() => {
-                  if (draftTopic.trim()) onActiveTopicChange(draftTopic.trim());
-                  setIsEditingTopic(false);
-                }}
+                onBlur={commitTopicEdit}
                 autoFocus
                 className="px-2.5 py-1 rounded-lg text-xs bg-[var(--surface)] border border-[var(--sage)] text-[var(--text-primary)] outline-none w-44"
               />
@@ -417,8 +692,8 @@ export default function HomeTimerPanel({
           <div className="flex items-center gap-1.5 text-[var(--text-secondary)]">
             <IconTimer size={14} className="text-[var(--sage)]" />
             <span>
-              Today: <strong className="font-mono text-[var(--text-primary)]">{formatHoursMins(dailyLog.totalSeconds)}</strong>
-              <span className="text-[var(--text-tertiary)]"> / {goalHours}h goal ({goalProgress}%)</span>
+              Today: <strong className="font-mono text-[var(--text-primary)]">{formatTodayStudyTime(displayedTodaySeconds)}</strong>
+              <span className="text-[var(--text-tertiary)]"> / {goalHours}h goal ({goalProgressLabel}%)</span>
             </span>
           </div>
 
@@ -442,8 +717,8 @@ export default function HomeTimerPanel({
 
         <div className="w-full h-1.5 rounded-full bg-[var(--surface-raised)] overflow-hidden">
           <div
-            className="h-full rounded-full bg-[var(--sage)] transition-all duration-500 ease-out"
-            style={{ width: `${goalProgress}%` }}
+            className="h-full rounded-full bg-[var(--sage)] transition-all duration-300 ease-out"
+            style={{ width: `${displayedTodaySeconds > 0 ? Math.max(0.5, goalProgressFloat) : 0}%` }}
           />
         </div>
       </div>

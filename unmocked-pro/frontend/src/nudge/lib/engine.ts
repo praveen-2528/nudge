@@ -150,12 +150,13 @@ export function getDailyStudyLog(): DailyStudyLog {
 export function recordStudySession(
   durationSeconds: number,
   topicName: string,
-  mode: 'stopwatch' | 'countdown'
+  mode: 'stopwatch' | 'countdown',
+  targetDate?: string
 ): DailyStudyLog {
-  const today = getTodayKey();
+  const dateKey = targetDate || getTodayKey();
   const allLogs = load<Record<string, DailyStudyLog>>(STORAGE_KEYS.dailyLogs, {});
-  const current = allLogs[today] || {
-    date: today,
+  const current = allLogs[dateKey] || {
+    date: dateKey,
     totalSeconds: 0,
     dailyGoalSeconds: 14400,
     sessions: [],
@@ -171,11 +172,11 @@ export function recordStudySession(
 
   current.totalSeconds += durationSeconds;
   current.sessions.unshift(newSession);
-  allLogs[today] = current;
+  allLogs[dateKey] = current;
   save(STORAGE_KEYS.dailyLogs, allLogs);
-  syncStudySessionToServer(newSession);
+  syncStudySessionToServer(newSession, dateKey);
 
-  return current;
+  return allLogs[getTodayKey()] || current;
 }
 
 export function updateDailyGoal(newGoalHours: number): DailyStudyLog {
@@ -827,10 +828,22 @@ export interface DailyPackSummary {
   unmockedBlueprintId?: string | null;
 }
 
+export interface PersistedTimerState {
+  date: string;
+  mode: 'countdown' | 'stopwatch';
+  countdownDuration: number;
+  accumulatedRunSeconds: number;
+  isRunning: boolean;
+  startedAtMs: number | null;
+  topicTag: string;
+  updatedAtMs: number;
+}
+
 export interface NudgeBootstrapPayload {
   user: NudgeUser | null;
   dailyPacks?: DailyPackSummary[];
   availablePackDates?: string[];
+  activeTimer?: PersistedTimerState | null;
   stats?: {
     streakDays: number;
     lastSessionDate: string | null;
@@ -857,8 +870,61 @@ const DAILY_PACKS_KEY = 'nudge_daily_packs_cache_v1';
 const EXAM_PREF_KEY = 'nudge_exam_stage_pref_v1';
 const ACTIVE_USER_KEY = 'nudge_active_user_id_v1';
 const STUDY_NOTES_KEY = 'nudge_study_notes_v1';
+const ACTIVE_TIMER_KEY = 'nudge_active_timer_v1';
 const VALID_EXAM_SET = new Set<ExamCategory>(['all', 'ssc_cgl', 'banking', 'gate', 'semester']);
 let cloudSyncActive = false;
+
+function getTimerStorageKey(userId?: number): string {
+  return userId ? `${ACTIVE_TIMER_KEY}_${userId}` : ACTIVE_TIMER_KEY;
+}
+
+export function getSavedActiveTimer(userId?: number): PersistedTimerState | null {
+  if (typeof window === 'undefined') return null;
+  const keys = userId ? [getTimerStorageKey(userId), ACTIVE_TIMER_KEY] : [ACTIVE_TIMER_KEY];
+  for (const key of keys) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.countdownDuration === 'number' && typeof parsed.mode === 'string') {
+        return parsed as PersistedTimerState;
+      }
+    } catch {
+      // ignore corrupted timer storage
+    }
+  }
+  return null;
+}
+
+export function saveActiveTimerLocal(state: PersistedTimerState | null, userId?: number): void {
+  if (typeof window === 'undefined') return;
+  const keys = userId ? [getTimerStorageKey(userId), ACTIVE_TIMER_KEY] : [ACTIVE_TIMER_KEY];
+  try {
+    for (const key of keys) {
+      if (!state) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(key, JSON.stringify(state));
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function syncActiveTimerToServer(state: PersistedTimerState | null, keepalive = false): void {
+  if (!cloudSyncActive || typeof window === 'undefined') return;
+  try {
+    fetch('/api/nudge/study-log', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activeTimer: state }),
+      keepalive,
+    }).catch(() => {});
+  } catch {
+    // ignore keepalive failure
+  }
+}
 
 export function clearNudgeLocalWorkspaceCache(): void {
   if (typeof window === 'undefined') return;
@@ -876,7 +942,7 @@ export function clearNudgeLocalWorkspaceCache(): void {
     ];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(STORAGE_KEYS.dailyAgenda)) {
+      if (k && (k.startsWith(STORAGE_KEYS.dailyAgenda) || k.startsWith(ACTIVE_TIMER_KEY))) {
         keysToRemove.push(k);
       }
     }
@@ -969,16 +1035,19 @@ export function syncUnmockedUserMirror(user: NudgeUser | null): void {
   }
 }
 
-export function syncStudySessionToServer(session: {
-  id: string;
-  timestamp: string;
-  durationSeconds: number;
-  topicName: string;
-  mode: 'stopwatch' | 'countdown';
-}): void {
+export function syncStudySessionToServer(
+  session: {
+    id: string;
+    timestamp: string;
+    durationSeconds: number;
+    topicName: string;
+    mode: 'stopwatch' | 'countdown';
+  },
+  targetDate?: string
+): void {
   postCloudSync('/api/nudge/study-log', 'POST', {
     ...session,
-    date: getTodayKey(),
+    date: targetDate || getTodayKey(),
   });
 }
 
@@ -1298,6 +1367,15 @@ export function hydrateWorkspaceFromServer(payload: NudgeBootstrapPayload): void
   // Merge study notes & checkboxes
   if (Array.isArray(payload.notes)) {
     saveStudyNotes(payload.notes);
+  }
+
+  // Reconcile server activeTimer against localStorage (keep whichever was updated more recently)
+  if (payload.activeTimer !== undefined) {
+    const localTimer = getSavedActiveTimer(payload.user.id);
+    const srvTimer = payload.activeTimer;
+    if (srvTimer && (!localTimer || (srvTimer.updatedAtMs || 0) >= (localTimer.updatedAtMs || 0))) {
+      saveActiveTimerLocal(srvTimer, payload.user.id);
+    }
   }
 }
 

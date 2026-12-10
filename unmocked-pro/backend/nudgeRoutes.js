@@ -443,10 +443,13 @@ function registerNudgeRoutes(app, deps) {
         questionHistory[h.question_id].push({ timestamp: h.created_at, rating: h.rating });
       });
 
+      const activeTimer = safeJsonParse(stateRow?.active_timer_json, null);
+
       res.json({
         user,
         dailyPacks,
         availablePackDates,
+        activeTimer,
         stats: {
           streakDays: stateRow?.streak_days ?? 0,
           lastSessionDate: stateRow?.last_session_date ?? null,
@@ -747,16 +750,30 @@ function registerNudgeRoutes(app, deps) {
     if (!user) return res.json({ ok: true, guest: true });
 
     try {
-      const dailyGoalSeconds = Math.max(1800, Number(req.body?.dailyGoalSeconds || 14400));
+      const body = req.body || {};
       await db.qRun('INSERT OR IGNORE INTO nudge_user_state (user_id) VALUES (?)', [user.id]);
-      await db.qRun(
-        'UPDATE nudge_user_state SET daily_goal_seconds = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?',
-        [dailyGoalSeconds, user.id]
-      );
-      res.json({ ok: true, dailyGoalSeconds });
+
+      if (Object.prototype.hasOwnProperty.call(body, 'activeTimer')) {
+        const serializedTimer = body.activeTimer ? JSON.stringify(body.activeTimer) : null;
+        await db.qRun(
+          'UPDATE nudge_user_state SET active_timer_json = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?',
+          [serializedTimer, user.id]
+        );
+      }
+
+      let dailyGoalSeconds;
+      if (body.dailyGoalSeconds !== undefined) {
+        dailyGoalSeconds = Math.max(1800, Number(body.dailyGoalSeconds || 14400));
+        await db.qRun(
+          'UPDATE nudge_user_state SET daily_goal_seconds = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?',
+          [dailyGoalSeconds, user.id]
+        );
+      }
+
+      res.json({ ok: true, ...(dailyGoalSeconds !== undefined ? { dailyGoalSeconds } : {}) });
     } catch (err) {
       console.error('[Nudge Goal Update Error]:', err);
-      res.status(500).json({ error: 'Failed to update daily goal.' });
+      res.status(500).json({ error: 'Failed to update study timer state.' });
     }
   });
 
