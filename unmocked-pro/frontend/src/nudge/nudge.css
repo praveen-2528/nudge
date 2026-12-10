@@ -50,6 +50,10 @@
   --tag-easy-ink: #2f5136;
   --tag-trap-ink: #b32f1c;
   --tag-hard-ink: #7d4e0d;
+
+  --clock-glass-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.72) 0%, rgba(244, 240, 230, 0.56) 100%);
+  --clock-glass-border: rgba(24, 34, 27, 0.14);
+  --clock-glass-shadow: 0 10px 28px rgba(24, 34, 27, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 [data-theme='deepsage'] {
@@ -98,6 +102,10 @@
   --tag-easy-ink: #a8d8b1;
   --tag-trap-ink: #ff9482;
   --tag-hard-ink: #f3c169;
+
+  --clock-glass-bg: linear-gradient(145deg, rgba(31, 43, 35, 0.64) 0%, rgba(18, 25, 20, 0.54) 100%);
+  --clock-glass-border: rgba(255, 255, 255, 0.14);
+  --clock-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 body.nudge-surface {
@@ -105,7 +113,7 @@ body.nudge-surface {
   padding: 0;
   background: var(--background);
   color: var(--text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   min-height: 100dvh;
   overflow-x: hidden;
   transition: background-color 0.3s ease, color 0.3s ease;
@@ -154,7 +162,7 @@ body.nudge-surface::after {
   :where(.nudge-app) h4,
   :where(.nudge-app) h5,
   :where(.nudge-app) h6 {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
     font-size: inherit;
     font-weight: inherit;
     letter-spacing: normal;
@@ -243,67 +251,45 @@ body.nudge-surface::after {
   animation: fadeUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-@keyframes cosmicDigitIn {
+@keyframes digitRollIn {
   from {
     opacity: 0;
-    transform: translateY(112%) scale(0.9);
-    filter: blur(1.5px);
+    transform: translateY(105%);
   }
   to {
     opacity: 1;
-    transform: translateY(0%) scale(1);
-    filter: blur(0);
+    transform: translateY(0%);
   }
 }
 
-@keyframes cosmicDigitOut {
+@keyframes digitRollOut {
   from {
     opacity: 1;
-    transform: translateY(0%) scale(1);
-    filter: blur(0);
+    transform: translateY(0%);
   }
   to {
     opacity: 0;
-    transform: translateY(-112%) scale(0.9);
-    filter: blur(1.5px);
+    transform: translateY(-105%);
   }
 }
 
-@keyframes cosmicOrbit {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+.digit-roll-in {
+  animation: digitRollIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-@keyframes cosmicStarPulse {
-  0%,
-  100% {
-    opacity: 0.3;
-    transform: scale(0.85);
-  }
-  50% {
-    opacity: 0.95;
-    transform: scale(1.25);
-  }
+.digit-roll-out {
+  animation: digitRollOut 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.cosmic-digit-in {
-  animation: cosmicDigitIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+.clock-numeral-font {
+  font-family: 'Outfit', 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "cv05" 1;
+  letter-spacing: -0.02em;
 }
 
-.cosmic-digit-out {
-  animation: cosmicDigitOut 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.cosmic-orbit-spin {
-  animation: cosmicOrbit 20s linear infinite;
-}
-
-.cosmic-star-twinkle {
-  animation: cosmicStarPulse 3.2s ease-in-out infinite;
+.ca-editorial-headline {
+  font-family: 'Newsreader', Georgia, 'Times New Roman', serif;
 }
 
 .no-scrollbar::-webkit-scrollbar {

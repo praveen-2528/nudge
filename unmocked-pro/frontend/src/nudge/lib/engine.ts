@@ -24,6 +24,7 @@ const STORAGE_KEYS = {
   focusTopics: 'we_focus_topics',
   dailyLogs: 'we_daily_logs',
   dailyAgenda: 'we_daily_agenda_',
+  caRead: 'nudge_ca_read_v1',
 };
 
 // --- Storage helpers ---
@@ -936,6 +937,7 @@ export function clearNudgeLocalWorkspaceCache(): void {
       STORAGE_KEYS.sessions,
       STORAGE_KEYS.focusTopics,
       STORAGE_KEYS.dailyLogs,
+      STORAGE_KEYS.caRead,
       DAILY_PACKS_KEY,
       ACTIVE_USER_KEY,
       STUDY_NOTES_KEY,
@@ -1053,6 +1055,31 @@ export function syncStudySessionToServer(
 
 export function syncDailyGoalToServer(dailyGoalSeconds: number): void {
   postCloudSync('/api/nudge/study-log', 'PATCH', { dailyGoalSeconds });
+}
+
+export function getCaReadIds(): Record<string, boolean> {
+  return load<Record<string, boolean>>(STORAGE_KEYS.caRead, {});
+}
+
+export function setCaItemRead(
+  packDate: string,
+  itemId: string,
+  isRead: boolean
+): Record<string, boolean> {
+  const current = { ...getCaReadIds() };
+  if (isRead) {
+    current[itemId] = true;
+  } else {
+    delete current[itemId];
+  }
+  save(STORAGE_KEYS.caRead, current);
+  syncProblemProgressToServer(
+    `daily_ca_${packDate || getTodayKey()}`,
+    itemId,
+    isRead ? 'mastered' : 'to_practice',
+    isRead
+  );
+  return current;
 }
 
 export function syncProblemProgressToServer(
@@ -1354,6 +1381,19 @@ export function hydrateWorkspaceFromServer(payload: NudgeBootstrapPayload): void
     };
   });
   saveFocusTopics(hydratedFocus);
+
+  // Merge CA brief read statuses from syllabusProgress
+  const mergedCaRead: Record<string, boolean> = { ...getCaReadIds() };
+  for (const p of payload.syllabusProgress || []) {
+    if (p.topic_id && p.topic_id.startsWith('daily_ca_')) {
+      if (p.is_striked || p.status === 'mastered') {
+        mergedCaRead[p.problem_id] = true;
+      } else {
+        delete mergedCaRead[p.problem_id];
+      }
+    }
+  }
+  save(STORAGE_KEYS.caRead, mergedCaRead);
 
   // Merge question history
   if (payload.questionHistory) {
