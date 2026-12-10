@@ -1,7 +1,15 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { IconCheckCircle } from './Icons';
+import {
+  getSavedTickSoundEnabled,
+  playClockTick,
+  playSessionChime,
+  saveTickSoundEnabled,
+  unlockClockAudio,
+} from '../lib/clockAudio';
+import CosmicRollingClock from './CosmicRollingClock';
+import { IconCheckCircle, IconVolumeOff, IconVolumeOn } from './Icons';
 
 interface FocusTimerProps {
   topicName: string;
@@ -19,7 +27,9 @@ export default function FocusTimer({ topicName, onFinish }: FocusTimerProps) {
   const [remaining, setRemaining] = useState(25 * 60);
   const [isRunning, setIsRunning] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
+  const [tickSoundEnabled, setTickSoundEnabled] = useState<boolean>(() => getSavedTickSoundEnabled());
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastTickedRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (isRunning && remaining > 0) {
@@ -38,14 +48,49 @@ export default function FocusTimer({ topicName, onFinish }: FocusTimerProps) {
     };
   }, [isRunning, remaining]);
 
+  useEffect(() => {
+    if (!isRunning) {
+      if (hasStarted && remaining === 0 && tickSoundEnabled && lastTickedRef.current !== 0) {
+        playSessionChime();
+      }
+      lastTickedRef.current = remaining === 0 ? 0 : null;
+      return;
+    }
+    if (tickSoundEnabled && lastTickedRef.current !== null && lastTickedRef.current !== remaining) {
+      playClockTick(remaining);
+    }
+    lastTickedRef.current = remaining;
+  }, [isRunning, remaining, hasStarted, tickSoundEnabled]);
+
   const startTimer = useCallback(() => {
+    unlockClockAudio();
+    if (tickSoundEnabled) playClockTick(remaining);
+    lastTickedRef.current = remaining;
     setHasStarted(true);
     setIsRunning(true);
-  }, []);
+  }, [tickSoundEnabled, remaining]);
 
   const togglePause = useCallback(() => {
-    setIsRunning(prev => !prev);
-  }, []);
+    setIsRunning(prev => {
+      const next = !prev;
+      if (next) {
+        unlockClockAudio();
+        if (tickSoundEnabled) playClockTick(remaining);
+        lastTickedRef.current = remaining;
+      }
+      return next;
+    });
+  }, [tickSoundEnabled, remaining]);
+
+  const toggleTickSound = useCallback(() => {
+    const next = !tickSoundEnabled;
+    setTickSoundEnabled(next);
+    saveTickSoundEnabled(next);
+    if (next) {
+      unlockClockAudio();
+      playClockTick(remaining);
+    }
+  }, [tickSoundEnabled, remaining]);
 
   const handleDurationChange = useCallback((secs: number) => {
     setDuration(secs);
@@ -54,85 +99,60 @@ export default function FocusTimer({ topicName, onFinish }: FocusTimerProps) {
     setIsRunning(false);
   }, []);
 
-  const minutes = Math.floor(remaining / 60);
-  const seconds = remaining % 60;
-  const progress = duration > 0 ? ((duration - remaining) / duration) * 100 : 0;
+  const progressFraction = duration > 0 ? Math.max(0, Math.min(1, (duration - remaining) / duration)) : 0;
   const isComplete = remaining === 0 && hasStarted;
-
-  // Ring geometry
-  const radius = 110;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (progress / 100) * circumference;
 
   return (
     <div className="flex-1 flex flex-col items-center justify-between max-w-lg mx-auto w-full px-5 py-8">
       {/* Header */}
-      <div className="text-center pt-4">
-        <p className="text-xs font-medium tracking-wide uppercase text-[var(--text-tertiary)] mb-1">
-          Focus block
-        </p>
-        <p className="text-sm text-[var(--text-secondary)]">
-          {topicName}
-        </p>
+      <div className="text-center pt-4 flex flex-col items-center gap-2">
+        <div>
+          <p className="text-xs font-medium tracking-wide uppercase text-[var(--text-tertiary)] mb-1">
+            Focus block
+          </p>
+          <p className="text-sm text-[var(--text-secondary)]">
+            {topicName}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={toggleTickSound}
+          aria-label={tickSoundEnabled ? 'Mute clock ticking sound' : 'Enable clock ticking sound'}
+          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-smooth cursor-pointer ${
+            tickSoundEnabled
+              ? 'bg-[var(--sage-soft)] border-[var(--sage-border)] text-[var(--sage)]'
+              : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-tertiary)]'
+          }`}
+        >
+          {tickSoundEnabled ? <IconVolumeOn size={12} /> : <IconVolumeOff size={12} />}
+          <span>{tickSoundEnabled ? 'Tick Sound On' : 'Muted'}</span>
+        </button>
       </div>
 
-      {/* Timer ring */}
-      <div className="relative flex items-center justify-center my-8">
-        <svg width="260" height="260" viewBox="0 0 260 260" className="transform -rotate-90">
-          {/* Background track */}
-          <circle
-            cx="130"
-            cy="130"
-            r={radius}
-            fill="none"
-            stroke="var(--border)"
-            strokeWidth="4"
+      {/* Cosmic Rolling Timer Clock */}
+      <div className="relative flex flex-col items-center justify-center my-8">
+        {isComplete ? (
+          <div className="flex flex-col items-center justify-center py-12">
+            <div className="w-14 h-14 rounded-2xl bg-[var(--success-muted)] text-[var(--success)] flex items-center justify-center mb-3">
+              <IconCheckCircle size={30} />
+            </div>
+            <span className="text-base font-semibold text-[var(--success)]">Session complete</span>
+          </div>
+        ) : (
+          <CosmicRollingClock
+            totalSeconds={remaining}
+            progressFraction={progressFraction}
+            isRunning={isRunning}
+            label={
+              isRunning
+                ? 'Stay Focused'
+                : hasStarted
+                ? 'Paused'
+                : 'Ready'
+            }
+            size="large"
           />
-          {/* Progress arc */}
-          <circle
-            cx="130"
-            cy="130"
-            r={radius}
-            fill="none"
-            stroke={isComplete ? 'var(--success)' : 'var(--accent)'}
-            strokeWidth="4"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={offset}
-            className="transition-all duration-1000 ease-linear"
-          />
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center">
-          {isComplete ? (
-            <>
-              <div className="w-12 h-12 rounded-2xl bg-[var(--success-muted)] text-[var(--success)] flex items-center justify-center mb-2">
-                <IconCheckCircle size={26} />
-              </div>
-              <span className="text-sm font-semibold text-[var(--success)]">Session complete</span>
-            </>
-          ) : (
-            <>
-              <span className="text-5xl font-light tracking-tight text-[var(--text-primary)] tabular-nums">
-                {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
-              </span>
-              {!hasStarted && (
-                <span className="text-xs text-[var(--text-tertiary)] mt-2">
-                  Choose duration, then start
-                </span>
-              )}
-              {isRunning && (
-                <span className="text-xs text-[var(--text-tertiary)] mt-2">
-                  Stay focused
-                </span>
-              )}
-              {hasStarted && !isRunning && remaining > 0 && (
-                <span className="text-xs text-[var(--warn)] mt-2">
-                  Paused
-                </span>
-              )}
-            </>
-          )}
-        </div>
+        )}
       </div>
 
       {/* Controls */}

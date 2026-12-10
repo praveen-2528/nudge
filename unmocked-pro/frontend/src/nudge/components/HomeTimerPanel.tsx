@@ -8,6 +8,14 @@ import {
   updateDailyGoal,
   NudgeUser,
 } from '../lib/engine';
+import {
+  getSavedTickSoundEnabled,
+  playClockTick,
+  playSessionChime,
+  saveTickSoundEnabled,
+  unlockClockAudio,
+} from '../lib/clockAudio';
+import CosmicRollingClock from './CosmicRollingClock';
 import NudgeLogo from './NudgeLogo';
 import {
   IconCheck,
@@ -18,6 +26,8 @@ import {
   IconPlay,
   IconTarget,
   IconTimer,
+  IconVolumeOff,
+  IconVolumeOn,
 } from './Icons';
 
 interface HomeTimerPanelProps {
@@ -63,8 +73,10 @@ export default function HomeTimerPanel({
   const [isEditingTopic, setIsEditingTopic] = useState<boolean>(false);
   const [draftTopic, setDraftTopic] = useState<string>(activeTopicTag);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [tickSoundEnabled, setTickSoundEnabled] = useState<boolean>(() => getSavedTickSoundEnabled());
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastTickedSecondRef = useRef<number | null>(null);
 
   useEffect(() => {
     setDailyLog(getDailyStudyLog());
@@ -120,10 +132,48 @@ export default function HomeTimerPanel({
   }, [isRunning, timerMode]);
 
   useEffect(() => {
+    if (!isRunning) {
+      lastTickedSecondRef.current = null;
+      return;
+    }
+    if (
+      tickSoundEnabled &&
+      lastTickedSecondRef.current !== null &&
+      lastTickedSecondRef.current !== elapsedOrRemaining
+    ) {
+      playClockTick(elapsedOrRemaining);
+    }
+    lastTickedSecondRef.current = elapsedOrRemaining;
+  }, [isRunning, elapsedOrRemaining, tickSoundEnabled]);
+
+  useEffect(() => {
     if (isRunning && timerMode === 'countdown' && elapsedOrRemaining === 0) {
+      if (tickSoundEnabled) playSessionChime();
       handleCompleteSession(countdownDuration);
     }
-  }, [isRunning, timerMode, elapsedOrRemaining, countdownDuration, handleCompleteSession]);
+  }, [isRunning, timerMode, elapsedOrRemaining, countdownDuration, tickSoundEnabled, handleCompleteSession]);
+
+  const handleToggleRunning = () => {
+    const nextRunning = !isRunning;
+    if (nextRunning) {
+      unlockClockAudio();
+      if (tickSoundEnabled) {
+        playClockTick(elapsedOrRemaining);
+      }
+      lastTickedSecondRef.current = elapsedOrRemaining;
+    }
+    setIsRunning(nextRunning);
+  };
+
+  const handleToggleTickSound = () => {
+    const next = !tickSoundEnabled;
+    setTickSoundEnabled(next);
+    saveTickSoundEnabled(next);
+    if (next) {
+      unlockClockAudio();
+      playClockTick(elapsedOrRemaining);
+    }
+  };
 
   const handleModeSwitch = (mode: 'countdown' | 'stopwatch') => {
     if (isRunning) return;
@@ -149,12 +199,13 @@ export default function HomeTimerPanel({
     setDailyLog({ ...updated });
   };
 
-  const formatMMSS = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  };
+  const progressFraction =
+    timerMode === 'countdown'
+      ? Math.max(0, Math.min(1, (countdownDuration - elapsedOrRemaining) / Math.max(1, countdownDuration)))
+      : Math.min(1, (elapsedOrRemaining % 3600) / 3600);
 
+  const goalHours = Math.max(1, Math.round(dailyLog.dailyGoalSeconds / 3600));
+  const goalProgress = Math.min(100, Math.round((dailyLog.totalSeconds / Math.max(1, dailyLog.dailyGoalSeconds)) * 100));
   const formatHoursMins = (secs: number) => {
     const h = Math.floor(secs / 3600);
     const m = Math.floor((secs % 3600) / 60);
@@ -162,17 +213,6 @@ export default function HomeTimerPanel({
     return `${m}m`;
   };
 
-  const progressFraction =
-    timerMode === 'countdown'
-      ? Math.max(0, Math.min(1, (countdownDuration - elapsedOrRemaining) / Math.max(1, countdownDuration)))
-      : Math.min(1, (elapsedOrRemaining % 3600) / 3600);
-
-  const ringRadius = 74;
-  const circumference = 2 * Math.PI * ringRadius;
-  const strokeDashoffset = circumference * (1 - progressFraction);
-
-  const goalHours = Math.max(1, Math.round(dailyLog.dailyGoalSeconds / 3600));
-  const goalProgress = Math.min(100, Math.round((dailyLog.totalSeconds / Math.max(1, dailyLog.dailyGoalSeconds)) * 100));
   const hasStartedBlock =
     isRunning || (timerMode === 'countdown' ? elapsedOrRemaining < countdownDuration : elapsedOrRemaining > 0);
 
@@ -273,43 +313,37 @@ export default function HomeTimerPanel({
           )}
         </div>
 
-        {/* Center Ring Clock Display */}
-        <div className="rounded-2xl bg-[var(--surface-raised)] border border-[var(--border)] py-5 px-4 flex flex-col items-center justify-center mb-4">
-          <div className="relative w-[174px] h-[174px] flex items-center justify-center mb-3">
-            <svg width="174" height="174" viewBox="0 0 174 174" className="-rotate-90">
-              <circle
-                cx="87"
-                cy="87"
-                r={ringRadius}
-                fill="none"
-                stroke="var(--border)"
-                strokeWidth="7"
-              />
-              <circle
-                cx="87"
-                cy="87"
-                r={ringRadius}
-                fill="none"
-                stroke={isRunning ? 'var(--accent)' : 'var(--sage)'}
-                strokeWidth="7"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeDashoffset}
-                className="transition-all duration-500 ease-out"
-              />
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span className="text-4xl font-mono font-light tracking-tight text-[var(--text-primary)] tabular-nums leading-none">
-                {formatMMSS(elapsedOrRemaining)}
-              </span>
-              <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-tertiary)] mt-1.5">
-                {isRunning
+        {/* Center Cosmic Rolling Clock Display */}
+        <div className="relative rounded-2xl bg-[var(--surface-raised)] border border-[var(--border)] py-4 px-4 flex flex-col items-center justify-center mb-4">
+          <button
+            type="button"
+            onClick={handleToggleTickSound}
+            aria-label={tickSoundEnabled ? 'Mute clock ticking sound' : 'Enable clock ticking sound'}
+            title={tickSoundEnabled ? 'Clock tick sound: On' : 'Clock tick sound: Muted'}
+            className={`absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[10px] font-bold border transition-smooth cursor-pointer ${
+              tickSoundEnabled
+                ? 'bg-[var(--sage-soft)] border-[var(--sage-border)] text-[var(--sage)]'
+                : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {tickSoundEnabled ? <IconVolumeOn size={12} /> : <IconVolumeOff size={12} />}
+            <span>{tickSoundEnabled ? 'Tick On' : 'Muted'}</span>
+          </button>
+
+          <div className="mb-3">
+            <CosmicRollingClock
+              totalSeconds={elapsedOrRemaining}
+              progressFraction={progressFraction}
+              isRunning={isRunning}
+              label={
+                isRunning
                   ? 'Focusing'
                   : timerMode === 'countdown'
                   ? 'Countdown'
-                  : 'Open Flow'}
-              </span>
-            </div>
+                  : 'Open Flow'
+              }
+              size="compact"
+            />
           </div>
 
           {/* Preset Pills */}
@@ -336,7 +370,7 @@ export default function HomeTimerPanel({
           <div className="flex items-center justify-center gap-2 flex-wrap">
             <button
               type="button"
-              onClick={() => setIsRunning(r => !r)}
+              onClick={handleToggleRunning}
               className={`px-5 py-2.5 rounded-xl font-bold text-xs tracking-wide transition-smooth active:scale-[0.97] inline-flex items-center gap-2 shadow-sm cursor-pointer ${
                 isRunning
                   ? 'bg-[var(--warn)] text-[var(--background)]'

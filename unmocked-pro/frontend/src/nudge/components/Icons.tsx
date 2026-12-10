@@ -613,3 +613,30 @@ export function IconSearch({ size = 15, className = '', strokeWidth = 1.85, duot
     </svg>
   );
 }
+
+export function IconVolumeOn({ size = 14, className = '', strokeWidth = 1.9, duotone = true }: IconProps) {
+  return (
+    <svg {...baseProps(size, strokeWidth, className)}>
+      <path
+        d="M11 5.5L6.5 9.2H3.8V14.8H6.5L11 18.5V5.5Z"
+        fill={duotone ? 'currentColor' : 'none'}
+        fillOpacity={duotone ? 0.18 : 0}
+      />
+      <path d="M14.8 9.2C15.9 10.1 16.5 11.4 16.5 12C16.5 12.6 15.9 13.9 14.8 14.8" />
+      <path d="M17.6 6.8C19.3 8.2 20.2 10 20.2 12C20.2 14 19.3 15.8 17.6 17.2" />
+    </svg>
+  );
+}
+
+export function IconVolumeOff({ size = 14, className = '', strokeWidth = 1.9, duotone = true }: IconProps) {
+  return (
+    <svg {...baseProps(size, strokeWidth, className)}>
+      <path
+        d="M11 5.5L6.5 9.2H3.8V14.8H6.5L11 18.5V5.5Z"
+        fill={duotone ? 'currentColor' : 'none'}
+        fillOpacity={duotone ? 0.15 : 0}
+      />
+      <path d="M15.5 9.5L20 14.5M20 9.5L15.5 14.5" />
+    </svg>
+  );
+}

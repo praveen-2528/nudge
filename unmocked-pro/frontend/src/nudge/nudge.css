@@ -243,6 +243,69 @@ body.nudge-surface::after {
   animation: fadeUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes cosmicDigitIn {
+  from {
+    opacity: 0;
+    transform: translateY(112%) scale(0.9);
+    filter: blur(1.5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0%) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes cosmicDigitOut {
+  from {
+    opacity: 1;
+    transform: translateY(0%) scale(1);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-112%) scale(0.9);
+    filter: blur(1.5px);
+  }
+}
+
+@keyframes cosmicOrbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cosmicStarPulse {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.25);
+  }
+}
+
+.cosmic-digit-in {
+  animation: cosmicDigitIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cosmic-digit-out {
+  animation: cosmicDigitOut 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cosmic-orbit-spin {
+  animation: cosmicOrbit 20s linear infinite;
+}
+
+.cosmic-star-twinkle {
+  animation: cosmicStarPulse 3.2s ease-in-out infinite;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
