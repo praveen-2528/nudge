@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface CosmicRollingClockProps {
   totalSeconds: number;
@@ -66,14 +66,12 @@ function RollingDigit({ char, size }: RollingDigitProps) {
 }
 
 const STAR_POINTS = [
-  { top: '16%', left: '24%', size: 2, delay: '0s' },
-  { top: '21%', left: '72%', size: 2.5, delay: '0.7s' },
-  { top: '31%', left: '16%', size: 1.5, delay: '1.3s' },
-  { top: '28%', left: '83%', size: 2, delay: '0.3s' },
-  { top: '68%', left: '19%', size: 2, delay: '1.1s' },
-  { top: '74%', left: '77%', size: 2.5, delay: '0.5s' },
-  { top: '81%', left: '34%', size: 1.5, delay: '1.7s' },
-  { top: '79%', left: '61%', size: 2, delay: '0.9s' },
+  { top: '14%', left: '8%', size: 2, delay: '0s' },
+  { top: '20%', left: '90%', size: 2.5, delay: '0.7s' },
+  { top: '52%', left: '5%', size: 1.5, delay: '1.3s' },
+  { top: '48%', left: '94%', size: 2, delay: '0.3s' },
+  { top: '80%', left: '11%', size: 2, delay: '1.1s' },
+  { top: '82%', left: '87%', size: 2, delay: '0.5s' },
 ];
 
 export default function CosmicRollingClock({
@@ -83,130 +81,59 @@ export default function CosmicRollingClock({
   label,
   size = 'compact',
 }: CosmicRollingClockProps) {
-  const gradId = useId();
   const safeSecs = Math.max(0, Math.floor(totalSeconds));
   const mins = Math.floor(safeSecs / 60);
   const secs = safeSecs % 60;
   const formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   const chars = formatted.split('');
 
-  const svgSize = size === 'large' ? 256 : 196;
-  const center = svgSize / 2;
-  const ringRadius = size === 'large' ? 114 : 84;
-  const circumference = 2 * Math.PI * ringRadius;
   const clampedFraction = Math.max(0, Math.min(1, progressFraction));
-  const strokeDashoffset = circumference * (1 - clampedFraction);
-
-  // Orbiting comet dot position along progress arc (-90deg starts at 12 o'clock)
-  const angleRad = (clampedFraction * 360 - 90) * (Math.PI / 180);
-  const cometX = center + ringRadius * Math.cos(angleRad);
-  const cometY = center + ringRadius * Math.sin(angleRad);
+  const isLarge = size === 'large';
 
   return (
     <div
-      className="relative flex items-center justify-center select-none"
-      style={{ width: `${svgSize}px`, height: `${svgSize}px` }}
+      className={`relative overflow-hidden rounded-2xl border backdrop-blur-xl flex flex-col items-center justify-center text-center select-none transition-all duration-500 ${
+        isLarge ? 'px-9 py-6 min-w-[288px] sm:min-w-[324px]' : 'px-7 py-5 min-w-[238px]'
+      } ${
+        isRunning
+          ? 'border-white/25 bg-[linear-gradient(135deg,rgba(26,48,43,0.74)_0%,rgba(12,24,27,0.82)_55%,rgba(17,34,30,0.76)_100%)] shadow-[0_14px_34px_rgba(6,16,12,0.34),0_0_24px_rgba(111,160,121,0.18),inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(255,255,255,0.06)]'
+          : 'border-white/15 bg-[linear-gradient(135deg,rgba(22,38,35,0.68)_0%,rgba(11,20,23,0.76)_55%,rgba(16,30,27,0.70)_100%)] shadow-[0_10px_28px_rgba(6,14,11,0.26),inset_0_1px_0_rgba(255,255,255,0.16),inset_0_-1px_0_rgba(255,255,255,0.05)]'
+      }`}
       aria-label={`${formatted} ${label}`}
       data-clock-time={formatted}
     >
-      {/* Deep Space Cosmic Observatory Backdrop */}
+      {/* Glassmorphic Top Specular Reflection & Ambient Cosmic Tint */}
       <div
         aria-hidden="true"
-        className={`absolute rounded-full overflow-hidden border transition-all duration-700 ${
-          isRunning
-            ? 'border-[#78b892]/45 shadow-[0_0_28px_rgba(111,160,121,0.28),inset_0_0_26px_rgba(56,189,248,0.12)]'
-            : 'border-[#33483b]/60 shadow-[0_8px_22px_rgba(10,18,14,0.28),inset_0_0_20px_rgba(125,211,252,0.08)]'
-        }`}
-        style={{
-          inset: size === 'large' ? '18px' : '15px',
-          background:
-            'radial-gradient(circle at 30% 24%, rgba(79, 134, 108, 0.34) 0%, rgba(18, 32, 34, 0.94) 48%, #091015 100%)',
-        }}
-      >
-        {/* Subtle Orbital Nebula Ring */}
-        <div
-          className={`absolute rounded-full border border-dashed border-[#a5d6b5]/20 ${
-            isRunning ? 'cosmic-orbit-spin' : ''
-          }`}
-          style={{ inset: size === 'large' ? '14px' : '11px' }}
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_24%_0%,rgba(167,243,208,0.16)_0%,transparent_60%)]"
+      />
+
+      {/* Twinkling Cosmic Stars */}
+      {STAR_POINTS.map((st, idx) => (
+        <span
+          key={idx}
+          aria-hidden="true"
+          className="cosmic-star-twinkle pointer-events-none absolute rounded-full bg-[#e6f7ed]"
+          style={{
+            top: st.top,
+            left: st.left,
+            width: `${st.size}px`,
+            height: `${st.size}px`,
+            animationDelay: st.delay,
+            opacity: isRunning ? 0.78 : 0.36,
+          }}
         />
-
-        {/* Twinkling Cosmic Stars */}
-        {STAR_POINTS.map((st, idx) => (
-          <span
-            key={idx}
-            className="cosmic-star-twinkle absolute rounded-full bg-[#e6f7ed]"
-            style={{
-              top: st.top,
-              left: st.left,
-              width: `${st.size}px`,
-              height: `${st.size}px`,
-              animationDelay: st.delay,
-              opacity: isRunning ? 0.85 : 0.4,
-            }}
-          />
-        ))}
-      </div>
-
-      {/* Celestial Orbital SVG Ring */}
-      <svg
-        width={svgSize}
-        height={svgSize}
-        viewBox={`0 0 ${svgSize} ${svgSize}`}
-        className="relative z-10 pointer-events-none"
-      >
-        <defs>
-          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#7dd3fc" />
-            <stop offset="50%" stopColor="#86efac" />
-            <stop offset="100%" stopColor={isRunning ? '#ff7b61' : '#6fa079'} />
-          </linearGradient>
-        </defs>
-
-        <circle
-          cx={center}
-          cy={center}
-          r={ringRadius}
-          fill="none"
-          stroke="rgba(165, 204, 179, 0.22)"
-          strokeWidth={size === 'large' ? 5 : 4.5}
-        />
-
-        <circle
-          cx={center}
-          cy={center}
-          r={ringRadius}
-          fill="none"
-          stroke={`url(#${gradId})`}
-          strokeWidth={size === 'large' ? 5.5 : 5}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={strokeDashoffset}
-          transform={`rotate(-90 ${center} ${center})`}
-          className="transition-all duration-500 ease-out"
-        />
-
-        {(isRunning || clampedFraction > 0) && (
-          <circle
-            cx={cometX}
-            cy={cometY}
-            r={size === 'large' ? 5 : 4.2}
-            fill="#f7f5ee"
-            stroke="#7dd3fc"
-            strokeWidth="2"
-          />
-        )}
-      </svg>
+      ))}
 
       {/* Rolling Bottom-to-Top Cosmic Digits */}
-      <div className="absolute inset-0 z-20 flex flex-col items-center justify-center text-center px-3">
+      <div className="relative z-10 flex flex-col items-center justify-center">
         <div className="flex items-center justify-center gap-0.5" aria-hidden="true">
           {chars.map((ch, idx) =>
             ch === ':' ? (
               <span
                 key={`colon-${idx}`}
                 className={`font-mono font-bold text-[#a7dfc0] px-0.5 leading-none transition-opacity duration-300 ${
-                  size === 'large' ? 'text-3xl' : 'text-2xl'
+                  isLarge ? 'text-3xl' : 'text-2xl'
                 } ${isRunning ? 'animate-pulse' : 'opacity-80'}`}
               >
                 :
@@ -218,12 +145,28 @@ export default function CosmicRollingClock({
         </div>
 
         <span
-          className={`font-bold uppercase tracking-[0.18em] mt-2 ${
-            size === 'large' ? 'text-[11px]' : 'text-[9.5px]'
+          className={`font-bold uppercase tracking-[0.18em] mt-2.5 ${
+            isLarge ? 'text-[11px]' : 'text-[9.5px]'
           } ${isRunning ? 'text-[#9ce0b9]' : 'text-[#9ab3a3]'}`}
         >
           {label}
         </span>
+      </div>
+
+      {/* Subtle Bottom Progress Hairline inside the Rectangle */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] bg-white/[0.06]"
+      >
+        <div
+          className="h-full transition-all duration-500 ease-out"
+          style={{
+            width: `${clampedFraction * 100}%`,
+            background: isRunning
+              ? 'linear-gradient(90deg, #7dd3fc 0%, #86efac 55%, #ff7b61 100%)'
+              : 'linear-gradient(90deg, #7dd3fc 0%, #6fa079 100%)',
+          }}
+        />
       </div>
     </div>
   );

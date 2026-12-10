@@ -589,23 +589,25 @@ export default function HomeTimerPanel({
         </div>
 
         {/* Center Cosmic Rolling Clock Display */}
-        <div className="relative rounded-2xl bg-[var(--surface-raised)] border border-[var(--border)] py-4 px-4 flex flex-col items-center justify-center mb-4">
-          <button
-            type="button"
-            onClick={handleToggleTickSound}
-            aria-label={tickSoundEnabled ? 'Mute clock ticking sound' : 'Enable clock ticking sound'}
-            title={tickSoundEnabled ? 'Clock tick sound: On' : 'Clock tick sound: Muted'}
-            className={`absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[10px] font-bold border transition-smooth cursor-pointer ${
-              tickSoundEnabled
-                ? 'bg-[var(--sage-soft)] border-[var(--sage-border)] text-[var(--sage)]'
-                : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            {tickSoundEnabled ? <IconVolumeOn size={12} /> : <IconVolumeOff size={12} />}
-            <span>{tickSoundEnabled ? 'Tick On' : 'Muted'}</span>
-          </button>
+        <div className="relative rounded-2xl bg-[var(--surface-raised)] border border-[var(--border)] pt-3 pb-4 px-4 flex flex-col items-center justify-center mb-4">
+          <div className="w-full flex items-center justify-end mb-2.5">
+            <button
+              type="button"
+              onClick={handleToggleTickSound}
+              aria-label={tickSoundEnabled ? 'Mute clock ticking sound' : 'Enable clock ticking sound'}
+              title={tickSoundEnabled ? 'Clock tick sound: On' : 'Clock tick sound: Muted'}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[10px] font-bold border transition-smooth cursor-pointer ${
+                tickSoundEnabled
+                  ? 'bg-[var(--sage-soft)] border-[var(--sage-border)] text-[var(--sage)]'
+                  : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {tickSoundEnabled ? <IconVolumeOn size={12} /> : <IconVolumeOff size={12} />}
+              <span>{tickSoundEnabled ? 'Tick On' : 'Muted'}</span>
+            </button>
+          </div>
 
-          <div className="mb-3">
+          <div className="mb-4">
             <CosmicRollingClock
               totalSeconds={elapsedOrRemaining}
               progressFraction={progressFraction}
