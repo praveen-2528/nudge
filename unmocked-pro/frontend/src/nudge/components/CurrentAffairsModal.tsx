@@ -9,6 +9,8 @@ import {
   IconBookOpen,
   IconCheck,
   IconClose,
+  IconCollapse,
+  IconExpand,
   IconExternal,
   IconPlus,
   IconRefresh,
@@ -101,6 +103,8 @@ export default function CurrentAffairsModal({
   const [pageIndex, setPageIndex] = useState<number>(0);
   const [localDoneIds, setLocalDoneIds] = useState<Record<string, boolean>>(() => getCaReadIds());
   const [comfortText, setComfortText] = useState<boolean>(false);
+  const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
+  const [isIndexCollapsed, setIsIndexCollapsed] = useState<boolean>(false);
   const activeNavRef = useRef<HTMLButtonElement | null>(null);
   const readerScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -174,12 +178,20 @@ export default function CurrentAffairsModal({
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        if (isFullScreen) {
+          setIsFullScreen(false);
+        } else {
+          onClose();
+        }
         return;
       }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.key === 'ArrowLeft') {
+      if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setIsFullScreen(prev => !prev);
+      } else if ((e.key === 'i' || e.key === 'I') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setIsIndexCollapsed(prev => !prev);
+      } else if (e.key === 'ArrowLeft') {
         setPageIndex(prev => Math.max(0, prev - 1));
       } else if (e.key === 'ArrowRight') {
         setPageIndex(prev => Math.min(Math.max(0, filteredItems.length - 1), prev + 1));
@@ -187,7 +199,7 @@ export default function CurrentAffairsModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose, filteredItems.length]);
+  }, [isOpen, isFullScreen, onClose, filteredItems.length]);
 
   useEffect(() => {
     activeNavRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -226,14 +238,21 @@ export default function CurrentAffairsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 bg-black/50 backdrop-blur-sm animate-[fadeUp_0.18s_ease-out]"
-      onClick={onClose}
+      className={`fixed inset-0 z-50 flex items-center justify-center animate-[fadeUp_0.18s_ease-out] ${
+        isFullScreen ? 'p-0 bg-[var(--surface)]' : 'p-2.5 sm:p-5 bg-black/50 backdrop-blur-sm'
+      }`}
+      onClick={isFullScreen ? undefined : onClose}
     >
       <div
         role="dialog"
         aria-label="Daily Current Affairs Digest"
+        data-fullscreen={isFullScreen ? 'true' : 'false'}
         onClick={e => e.stopPropagation()}
-        className="w-full max-w-5xl h-[90dvh] sm:h-[85dvh] flex flex-col rounded-3xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl overflow-hidden"
+        className={`flex flex-col bg-[var(--surface)] overflow-hidden transition-all duration-200 ${
+          isFullScreen
+            ? 'w-screen h-[100dvh] max-w-none rounded-none border-0 shadow-none'
+            : 'w-full max-w-5xl h-[90dvh] sm:h-[85dvh] rounded-3xl border border-[var(--border)] shadow-2xl'
+        }`}
       >
         {/* Editorial Masthead Header */}
         <div className="px-4 sm:px-6 py-3.5 border-b border-[var(--border)] bg-[var(--surface-raised)]/70 flex items-center justify-between gap-3">
@@ -297,6 +316,20 @@ export default function CurrentAffairsModal({
           <div className="flex items-center gap-1.5 flex-shrink-0">
             <button
               type="button"
+              onClick={() => setIsIndexCollapsed(v => !v)}
+              aria-label={isIndexCollapsed ? 'Show briefs index' : 'Hide briefs index'}
+              title={isIndexCollapsed ? 'Show briefs index (I)' : 'Collapse briefs index (I)'}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-smooth cursor-pointer ${
+                isIndexCollapsed
+                  ? 'bg-[var(--sage-soft)] border-[var(--sage-border)] text-[var(--sage)]'
+                  : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--sage)] hover:text-[var(--sage)]'
+              }`}
+            >
+              <IconBookOpen size={13} />
+              <span className="hidden sm:inline">{isIndexCollapsed ? 'Show Index' : 'Hide Index'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setComfortText(v => !v)}
               title={comfortText ? 'Switch to standard reading size' : 'Increase reading text size'}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-smooth cursor-pointer ${
@@ -306,6 +339,20 @@ export default function CurrentAffairsModal({
               }`}
             >
               Aa
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFullScreen(v => !v)}
+              aria-label={isFullScreen ? 'Exit full screen reading mode' : 'Enter full screen reading mode'}
+              title={isFullScreen ? 'Exit full screen (F or Esc)' : 'Full screen reading mode (F)'}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-smooth cursor-pointer ${
+                isFullScreen
+                  ? 'bg-[var(--sage)] text-white border-[var(--sage)] shadow-sm'
+                  : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--sage)] hover:text-[var(--sage)]'
+              }`}
+            >
+              {isFullScreen ? <IconCollapse size={14} /> : <IconExpand size={14} />}
+              <span className="hidden sm:inline">{isFullScreen ? 'Exit Full' : 'Full Screen'}</span>
             </button>
             <button
               type="button"
@@ -320,22 +367,23 @@ export default function CurrentAffairsModal({
 
         {/* 2-Column Editorial Reading Desk */}
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-          {/* Left Rail: Compact Search + Category Selector + Issue Outline */}
-          <aside className="w-full md:w-[290px] lg:w-[310px] border-b md:border-b-0 md:border-r border-[var(--border)] bg-[var(--surface-raised)]/45 flex flex-col min-h-0 flex-shrink-0">
-            <div className="p-3 border-b border-[var(--border-subtle)] space-y-2">
-              <div className="relative">
-                <IconSearch
-                  size={13}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]"
-                />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  placeholder="Search briefs, schemes, indices..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-[var(--sage)]"
-                />
-              </div>
+          {/* Collapsible Left Rail: Compact Search + Category Selector + Issue Outline */}
+          {!isIndexCollapsed && (
+            <aside className="w-full md:w-[290px] lg:w-[310px] border-b md:border-b-0 md:border-r border-[var(--border)] bg-[var(--surface-raised)]/45 flex flex-col min-h-0 flex-shrink-0">
+              <div className="p-3 border-b border-[var(--border-subtle)] space-y-2">
+                <div className="relative">
+                  <IconSearch
+                    size={13}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]"
+                  />
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={e => setQuery(e.target.value)}
+                    placeholder="Search briefs, schemes, indices..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-[var(--sage)]"
+                  />
+                </div>
 
               <div className="flex items-center gap-2">
                 {typesList.length > 1 && (
@@ -431,21 +479,26 @@ export default function CurrentAffairsModal({
               )}
             </div>
           </aside>
+          )}
 
           {/* Main Reading Pane */}
           <div
             ref={readerScrollRef}
-            className="flex-1 overflow-y-auto bg-[var(--surface)] px-5 sm:px-10 py-6 sm:py-8"
+            className={`flex-1 overflow-y-auto bg-[var(--surface)] ${
+              isFullScreen
+                ? 'px-5 sm:px-10 lg:px-14 py-7 sm:py-9'
+                : 'px-5 sm:px-8 py-6 sm:py-8'
+            }`}
           >
             {!currentItem ? (
-              <div className="max-w-[62ch] mx-auto text-center py-16 text-sm text-[var(--text-tertiary)]">
+              <div className="w-full text-center py-16 text-sm text-[var(--text-tertiary)]">
                 No Current Affairs briefs match your current filter.
               </div>
             ) : (
               (() => {
                 const isDone = doneSet.has(currentItem.id);
                 return (
-                  <article key={currentItem.id} className="max-w-[62ch] mx-auto">
+                  <article key={currentItem.id} className="w-full max-w-none">
                     {/* Story Eyebrow & Mark Reviewed */}
                     <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
                       <div className="flex items-center gap-2 flex-wrap">

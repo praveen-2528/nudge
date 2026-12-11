@@ -640,3 +640,25 @@ export function IconVolumeOff({ size = 14, className = '', strokeWidth = 1.9, du
     </svg>
   );
 }
+
+export function IconExpand({ size = 15, className = '', strokeWidth = 1.9 }: IconProps) {
+  return (
+    <svg {...baseProps(size, strokeWidth, className)}>
+      <path d="M15 4.2H19.8V9" />
+      <path d="M9 19.8H4.2V15" />
+      <path d="M19.5 4.5L14 10" />
+      <path d="M4.5 19.5L10 14" />
+    </svg>
+  );
+}
+
+export function IconCollapse({ size = 15, className = '', strokeWidth = 1.9 }: IconProps) {
+  return (
+    <svg {...baseProps(size, strokeWidth, className)}>
+      <path d="M4.5 9.5H9.5V4.5" />
+      <path d="M19.5 14.5H14.5V19.5" />
+      <path d="M9.2 9.2L4.2 4.2" />
+      <path d="M14.8 14.8L19.8 19.8" />
+    </svg>
+  );
+}
