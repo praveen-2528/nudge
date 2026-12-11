@@ -19,6 +19,7 @@ import {
 import HomeTimerPanel from './HomeTimerPanel';
 import SyllabusTray from './SyllabusTray';
 import CurrentAffairsModal from './CurrentAffairsModal';
+import DailyVocabModal from './DailyVocabModal';
 import {
   IconBolt,
   IconBookOpen,
@@ -28,6 +29,7 @@ import {
   IconMail,
   IconPlay,
   IconRefresh,
+  IconSparkles,
   IconArrowRight,
 } from './Icons';
 
@@ -84,6 +86,7 @@ export default function LaunchScreen({
   const [isSyncingMail, setIsSyncingMail] = useState<boolean>(false);
   const [selectedColdStartSubject, setSelectedColdStartSubject] = useState<string>('all');
   const [isCaModalOpen, setIsCaModalOpen] = useState<boolean>(false);
+  const [isVocabModalOpen, setIsVocabModalOpen] = useState<boolean>(false);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -117,6 +120,26 @@ export default function LaunchScreen({
       ) || null
     );
   }, [activeDailyPack, dailyPacks, exam]);
+
+  const countPackVocab = (p?: DailyPackSummary | null) =>
+    (p?.vocab?.idioms?.length || 0) +
+    (p?.vocab?.oneWordSubstitutions?.length || 0) +
+    (p?.vocab?.wordClusters?.length || 0);
+
+  const activeVocabPack = useMemo(() => {
+    if (countPackVocab(activeDailyPack) > 0) return activeDailyPack;
+    return (
+      dailyPacks.find(
+        p =>
+          (p.examCategory === exam || p.examCategory === 'all' || exam === 'all') &&
+          countPackVocab(p) > 0
+      ) ||
+      activeDailyPack ||
+      null
+    );
+  }, [activeDailyPack, dailyPacks, exam]);
+
+  const activeVocabCount = countPackVocab(activeVocabPack);
 
   const coldStartSubjects = useMemo(
     () => getColdStartSubjectCounts(dailyPacks, exam),
@@ -218,6 +241,10 @@ export default function LaunchScreen({
         body: JSON.stringify({}),
       });
       const data = await res.json();
+      if (!res.ok) {
+        showToast(data.detail || data.error || 'Google Sheet sync failed');
+        return;
+      }
       const newestSynced =
         Array.isArray(data.dates) &&
         data.dates[0] &&
@@ -227,8 +254,14 @@ export default function LaunchScreen({
       if (onRefreshDaily) await onRefreshDaily(newestSynced);
       if (data.skipped) {
         showToast('Google Sheet URL not configured yet (set in /admin -> Daily Sheet)');
+      } else if (data.skippedInvalid > 0 && data.imported === 0) {
+        showToast(data.rowErrors?.[0] || `Sheet parse error (${data.skippedInvalid} invalid row(s))`);
       } else if (data.imported > 0) {
-        showToast(`Synced ${data.imported} daily brief${data.imported > 1 ? 's' : ''} from Google Sheet`);
+        const warnNote =
+          data.skippedInvalid > 0 ? ` (${data.skippedInvalid} invalid row skipped)` : '';
+        showToast(
+          `Synced ${data.imported} daily brief${data.imported > 1 ? 's' : ''}${warnNote}`
+        );
       } else {
         showToast('Google Sheet is already up to date');
       }
@@ -311,7 +344,7 @@ export default function LaunchScreen({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 flex-shrink-0">
+              <div className="flex items-center gap-1.5 flex-shrink-0 flex-wrap justify-end">
                 {(activeCaPack || availablePackDates.length > 0) && (
                   <button
                     type="button"
@@ -320,6 +353,16 @@ export default function LaunchScreen({
                   >
                     <IconBookOpen size={12} />
                     <span>CA ({activeCaPack?.currentAffairs?.length || 0})</span>
+                  </button>
+                )}
+                {(activeVocabPack || availablePackDates.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => setIsVocabModalOpen(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--sage-border)] text-[var(--sage)] text-[11px] font-bold hover:border-[var(--sage)] transition-smooth cursor-pointer shadow-sm"
+                  >
+                    <IconSparkles size={12} />
+                    <span>Vocab ({activeVocabCount})</span>
                   </button>
                 )}
                 <button
@@ -489,6 +532,20 @@ export default function LaunchScreen({
         onPinTimer={handleSelectTimerTopic}
         exam={exam}
         stage={stage}
+      />
+
+      {/* DAILY VOCABULARY MODAL */}
+      <DailyVocabModal
+        isOpen={isVocabModalOpen}
+        onClose={() => setIsVocabModalOpen(false)}
+        pack={activeVocabPack || activeDailyPack}
+        availableDates={availablePackDates}
+        selectedDate={activeVocabPack?.packDate || activeDailyPack?.packDate || selectedDailyDate || ''}
+        onSelectDate={(d) => onSelectDailyDate?.(d)}
+        onSyncSheet={handleSyncDailyMail}
+        isSyncing={isSyncingMail}
+        onAddToAgenda={handleAddToAgenda}
+        onPinTimer={handleSelectTimerTopic}
       />
     </div>
   );

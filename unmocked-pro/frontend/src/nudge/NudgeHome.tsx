@@ -83,13 +83,16 @@ export default function NudgeHome() {
   const manualExamOverrideRef = useRef<boolean>(false);
   const hasLoadedThemeRef = useRef<boolean>(false);
   const selectedDailyDateRef = useRef<string>('');
+  const userPinnedDateRef = useRef<boolean>(false);
 
   const bootstrapWorkspace = useCallback(async (targetDate?: string) => {
     try {
       const requestedDate =
         typeof targetDate === 'string' && targetDate.trim()
           ? targetDate.trim()
-          : selectedDailyDateRef.current;
+          : userPinnedDateRef.current
+          ? selectedDailyDateRef.current
+          : '';
       const qs = requestedDate ? `?date=${encodeURIComponent(requestedDate)}` : '';
       const res = await fetch(`/api/nudge/bootstrap${qs}`, { cache: 'no-store' });
       if (!res.ok) return;
@@ -419,9 +422,15 @@ export default function NudgeHome() {
                 dailyPacks={dailyPacks}
                 availablePackDates={availablePackDates}
                 selectedDailyDate={selectedDailyDate}
-                onSelectDailyDate={(nextDate) => bootstrapWorkspace(nextDate)}
+                onSelectDailyDate={(nextDate) => {
+                  userPinnedDateRef.current = true;
+                  bootstrapWorkspace(nextDate);
+                }}
                 syncVersion={syncVersion}
-                onRefreshDaily={(targetDate) => bootstrapWorkspace(targetDate)}
+                onRefreshDaily={(targetDate) => {
+                  if (targetDate) userPinnedDateRef.current = true;
+                  return bootstrapWorkspace(targetDate);
+                }}
                 onSessionSaved={(newTotal) => setAccumulatedTodaySeconds(newTotal)}
                 onTimerRunningChange={setIsHomeTimerRunning}
                 stats={stats}

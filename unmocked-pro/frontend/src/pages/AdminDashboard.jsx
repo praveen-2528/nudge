@@ -18,6 +18,8 @@ export default function AdminDashboard() {
   const [sheetUrl, setSheetUrl] = useState('');
   const [envSheetUrl, setEnvSheetUrl] = useState('');
   const [recentPacks, setRecentPacks] = useState([]);
+  const [lastSheetSync, setLastSheetSync] = useState(null);
+  const [showSampleFormat, setShowSampleFormat] = useState(false);
   const [sheetSyncing, setSheetSyncing] = useState(false);
   const [sheetNotice, setSheetNotice] = useState(null);
 
@@ -140,6 +142,7 @@ export default function AdminDashboard() {
         setSheetUrl(data.sheetUrl || '');
         setEnvSheetUrl(data.envSheetUrl || '');
         setRecentPacks(data.recentPacks || []);
+        setLastSheetSync(data.lastSync || null);
       }
     } catch (err) { console.error(err); }
   };
@@ -159,12 +162,15 @@ export default function AdminDashboard() {
         setSheetNotice({ ok: false, text: data.error || 'Failed to sync Google Sheet.' });
       } else {
         setRecentPacks(data.recentPacks || []);
+        if (data.lastSync) setLastSheetSync(data.lastSync);
         const datesText = Array.isArray(data.dates) && data.dates.length > 0 ? ` (${data.dates.join(', ')})` : '';
+        const skippedText = data.skippedInvalid > 0 ? ` · Skipped ${data.skippedInvalid} invalid row(s)` : '';
+        const errDetail = Array.isArray(data.rowErrors) && data.rowErrors.length > 0 ? ` — ${data.rowErrors.join(' | ')}` : '';
         setSheetNotice({
-          ok: true,
+          ok: !(data.imported === 0 && data.skippedInvalid > 0),
           text: data.cleared
             ? 'Cleared Admin override URL; using GOOGLE_SHEET_URL from .env if set.'
-            : `Scanned ${data.rowsScanned ?? 0} row(s), synced ${data.imported ?? 0} daily brief(s)${datesText}.`,
+            : `Scanned ${data.rowsScanned ?? 0} row(s), synced ${data.imported ?? 0} daily brief(s)${datesText}${skippedText}${errDetail}`,
         });
       }
     } catch (err) {
@@ -585,8 +591,65 @@ export default function AdminDashboard() {
             )}
 
             <div style={{ padding: '14px 16px', borderRadius: '12px', background: 'var(--surface-raised)', border: '1px solid var(--border)', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              <strong style={{ color: 'var(--text-primary)' }}>Worksheet Column Format:</strong> Put <code>date</code> in Column A (e.g. <code>2026-12-08</code>) and <code>json</code> in Column B (paste the daily Current Affairs / Cold Start JSON object per row). Use <em>Share -&gt; Anyone with the link (Viewer)</em> on Google Sheets.
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                <strong style={{ color: 'var(--text-primary)' }}>Worksheet Column Layout (Split 4-Column Format + Legacy 2-Col Supported):</strong>
+                <button
+                  type="button"
+                  className="btn btn-glass"
+                  style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                  onClick={() => setShowSampleFormat(v => !v)}
+                >
+                  {showSampleFormat ? 'Hide Vocab/Cell JSON Guide' : 'Show Vocab/Cell JSON Guide'}
+                </button>
+              </div>
+              <div>
+                <strong>Col A:</strong> <code>Date</code> (<code>yyyy-mm-dd</code>) &nbsp;|&nbsp;{' '}
+                <strong>Col B:</strong> <code>CurrentAffairs</code> (CA JSON array or <code>{'{ current_affairs: [...] }'}</code>) &nbsp;|&nbsp;{' '}
+                <strong>Col C:</strong> <code>ColdStart_QA</code> (Cold Start JSON) &nbsp;|&nbsp;{' '}
+                <strong>Col D:</strong> <code>Vocab</code> (10 idioms, 10 OWS, 10 identical/purpose word groups).
+              </div>
+              <div style={{ marginTop: '4px', fontSize: '0.78rem' }}>
+                Use <em>Share -&gt; Anyone with the link (Viewer)</em> on Google Sheets. Legacy 2-column (<code>Date | JSON</code>) rows continue syncing automatically.
+              </div>
+              {showSampleFormat && (
+                <pre style={{ marginTop: '10px', padding: '12px', borderRadius: '8px', background: 'var(--surface)', border: '1px solid var(--border)', fontSize: '0.75rem', overflowX: 'auto', color: 'var(--text-primary)' }}>
+{`Vocab cell JSON structure (Col D):
+{
+  "idioms": [
+    { "phrase": "Burn the midnight oil", "meaning": "Work or study late into the night", "example": "She burned the midnight oil before CGL Tier 2." }
+  ],
+  "one_word_substitutions": [
+    { "word": "Martyr", "phrase": "One who dies voluntarily for a noble cause or faith", "example": "Soldiers honoured every martyr." }
+  ],
+  "identical_words": [
+    {
+      "word": "Die",
+      "core_sense": "End of life / cessation depending on cause or context",
+      "variants": [
+        { "word": "Martyr", "purpose": "Sacrifice for cause/faith", "meaning": "Die willingly for a belief or country" },
+        { "word": "Perish", "purpose": "Sudden/tragic disaster", "meaning": "Die abruptly due to war, famine, or accident" },
+        { "word": "Succumb", "purpose": "Yield to illness/pressure", "meaning": "Die after failing to resist a severe illness or force" }
+      ]
+    }
+  ]
+}`}
+                </pre>
+              )}
             </div>
+
+            {lastSheetSync && (
+              <div style={{ padding: '12px 16px', borderRadius: '10px', background: 'var(--surface-raised)', border: '1px solid var(--border)', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                <strong style={{ color: 'var(--text-primary)' }}>Last Sync ({lastSheetSync.trigger || 'sync'} · {new Date(lastSheetSync.at).toLocaleString()}):</strong>{' '}
+                {lastSheetSync.error
+                  ? <span style={{ color: 'var(--tomato)' }}>Failed — {lastSheetSync.error}</span>
+                  : `Scanned ${lastSheetSync.rowsScanned ?? 0} row(s), imported ${lastSheetSync.imported ?? 0}, skipped invalid ${lastSheetSync.skippedInvalid ?? 0}.`}
+                {Array.isArray(lastSheetSync.rowErrors) && lastSheetSync.rowErrors.length > 0 && (
+                  <div style={{ marginTop: '6px', color: 'var(--tomato)' }}>
+                    {lastSheetSync.rowErrors.map((er, i) => <div key={i}>• {er}</div>)}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div>
               <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '12px' }}>Synced Daily Packs</h3>
@@ -599,6 +662,7 @@ export default function AdminDashboard() {
                       <th style={{ padding: '10px' }}>Main Topic</th>
                       <th style={{ padding: '10px' }}>Current Affairs</th>
                       <th style={{ padding: '10px' }}>Warm-up Qs</th>
+                      <th style={{ padding: '10px' }}>Vocab</th>
                       <th style={{ padding: '10px' }}>Source</th>
                     </tr>
                   </thead>
@@ -610,12 +674,20 @@ export default function AdminDashboard() {
                         <td style={{ padding: '10px', color: 'var(--text-secondary)' }}>{p.mainTopic}</td>
                         <td style={{ padding: '10px' }}>{p.currentAffairsCount} briefs</td>
                         <td style={{ padding: '10px' }}>{p.warmupCount} Qs</td>
+                        <td style={{ padding: '10px' }}>
+                          {p.vocabCount || 0}
+                          {p.vocabBreakdown && p.vocabCount > 0 && (
+                            <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                              {p.vocabBreakdown.idioms}i / {p.vocabBreakdown.ows}o / {p.vocabBreakdown.clusters}w
+                            </span>
+                          )}
+                        </td>
                         <td style={{ padding: '10px', color: 'var(--text-secondary)' }}>{p.source}</td>
                       </tr>
                     ))}
                     {recentPacks.length === 0 && (
                       <tr>
-                        <td colSpan="6" style={{ padding: '16px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                        <td colSpan="7" style={{ padding: '16px', textAlign: 'center', color: 'var(--text-secondary)' }}>
                           No daily briefs synced yet.
                         </td>
                       </tr>

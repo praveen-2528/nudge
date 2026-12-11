@@ -2070,7 +2070,7 @@ server.listen(PORT, () => {
       if (configuredSheetUrl) {
         const sheetRes = await syncGoogleSheetOnce(
           { dbRun: db.qRun, dbAll: db.qAll, dbGet: db.qGet },
-          { sheetUrl: configuredSheetUrl }
+          { sheetUrl: configuredSheetUrl, trigger }
         );
         console.log(`[NudgeSheetSync] (${trigger})`, JSON.stringify(sheetRes));
       } else if (

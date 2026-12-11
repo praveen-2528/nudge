@@ -192,9 +192,10 @@ async function migrateCompositeKeys(conn) {
       await rawRun(conn, 'ALTER TABLE daily_updates_v2 RENAME TO daily_updates');
     }
 
-    // 5. Upgrade nudge_daily_packs to include current_affairs_json and UNIQUE(pack_date, exam_category, exam_name)
+    // 5. Upgrade nudge_daily_packs to include current_affairs_json, vocab_json, and UNIQUE(pack_date, exam_category, exam_name)
     const packCols = await rawAll(conn, "PRAGMA table_info('nudge_daily_packs')");
     const hasCurrentAffairsCol = packCols.some((c) => c.name === 'current_affairs_json');
+    const hasVocabCol = packCols.some((c) => c.name === 'vocab_json');
     const packUniqueSets = await getUniqueIndexColumnSets(conn, 'nudge_daily_packs');
     const hasCompositePackUnique = packUniqueSets.some(
       (cols) =>
@@ -206,6 +207,7 @@ async function migrateCompositeKeys(conn) {
 
     if (packCols.length > 0 && (!hasCurrentAffairsCol || !hasCompositePackUnique)) {
       const caExpr = hasCurrentAffairsCol ? "COALESCE(current_affairs_json, '[]')" : "'[]'";
+      const vocabExpr = hasVocabCol ? "COALESCE(vocab_json, '{}')" : "'{}'";
       await rawRun(conn, 'DROP TABLE IF EXISTS nudge_daily_packs_v2');
       await rawRun(
         conn,
@@ -221,6 +223,7 @@ async function migrateCompositeKeys(conn) {
           focus_patterns_json TEXT NOT NULL DEFAULT '[]',
           agenda_tasks_json TEXT NOT NULL DEFAULT '[]',
           current_affairs_json TEXT NOT NULL DEFAULT '[]',
+          vocab_json TEXT NOT NULL DEFAULT '{}',
           unmocked_blueprint_id TEXT,
           raw_email_subject TEXT,
           source_sender TEXT,
@@ -233,18 +236,20 @@ async function migrateCompositeKeys(conn) {
         `INSERT OR IGNORE INTO nudge_daily_packs_v2 (
           id, pack_date, exam_category, exam_name, main_topic, subject_name,
           estimated_minutes, warmup_questions_json, focus_patterns_json,
-          agenda_tasks_json, current_affairs_json, unmocked_blueprint_id,
+          agenda_tasks_json, current_affairs_json, vocab_json, unmocked_blueprint_id,
           raw_email_subject, source_sender, created_at
         )
         SELECT
           id, pack_date, exam_category, exam_name, main_topic, subject_name,
           estimated_minutes, warmup_questions_json, focus_patterns_json,
-          agenda_tasks_json, ${caExpr}, unmocked_blueprint_id,
+          agenda_tasks_json, ${caExpr}, ${vocabExpr}, unmocked_blueprint_id,
           raw_email_subject, source_sender, created_at
         FROM nudge_daily_packs`
       );
       await rawRun(conn, 'DROP TABLE nudge_daily_packs');
       await rawRun(conn, 'ALTER TABLE nudge_daily_packs_v2 RENAME TO nudge_daily_packs');
+    } else if (packCols.length > 0 && !hasVocabCol) {
+      await rawRun(conn, "ALTER TABLE nudge_daily_packs ADD COLUMN vocab_json TEXT NOT NULL DEFAULT '{}'");
     }
 
     await rawRun(conn, 'COMMIT');
@@ -793,6 +798,7 @@ function createConnection() {
             focus_patterns_json TEXT NOT NULL DEFAULT '[]',
             agenda_tasks_json TEXT NOT NULL DEFAULT '[]',
             current_affairs_json TEXT NOT NULL DEFAULT '[]',
+            vocab_json TEXT NOT NULL DEFAULT '{}',
             unmocked_blueprint_id TEXT,
             raw_email_subject TEXT,
             source_sender TEXT,

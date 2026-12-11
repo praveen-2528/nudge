@@ -12,11 +12,21 @@ function normalizeExamCategory(rawExam) {
 }
 
 function getTodayDateString() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  const tz = (process.env.DAILY_SYNC_TZ || process.env.IMAP_TZ || 'Asia/Kolkata').trim();
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
 }
 
 function decodeMailEntities(rawText) {
@@ -42,10 +52,14 @@ function stripHtmlTags(html) {
 }
 
 const DAILY_JSON_KEY_PATTERN =
-  /\{[\s\S]*["“](?:cold_start_by_subject|current_affairs|main_topic|warmup_questions|exam_name)["”][\s\S]*\}/;
+  /\{[\s\S]*["“](?:cold_start_by_subject|coldStartBySubject|current_affairs|currentAffairs|main_topic|mainTopic|warmup_questions|warmupQuestions|exam_name|examName|idioms|one_word_substitutions|oneWordSubstitutions|identical_words|word_clusters|wordClusters|vocab)["”][\s\S]*\}/;
+
+function stripTrailingJsonCommas(str) {
+  return String(str || '').replace(/,\s*([}\]])/g, '$1');
+}
 
 function parseJsonFromMailBody(rawBody) {
-  const entityDecoded = decodeMailEntities(rawBody);
+  const entityDecoded = decodeMailEntities(rawBody).replace(/^\uFEFF/, '');
   const fenced = entityDecoded.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced
     ? fenced[1].trim()
@@ -56,7 +70,11 @@ function parseJsonFromMailBody(rawBody) {
   const attempts = [
     () => candidate.replace(/[\x00-\x09\x0B\x0C\x0E-\x1F]/g, ' '),
     () => candidate.replace(/[\x00-\x1F]/g, ' '),
-    () => candidate.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[\x00-\x1F]/g, ' '),
+    () => stripTrailingJsonCommas(candidate.replace(/[\x00-\x1F]/g, ' ')),
+    () =>
+      stripTrailingJsonCommas(
+        candidate.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[\x00-\x1F]/g, ' ')
+      ),
   ];
 
   let lastErr = null;
@@ -68,6 +86,105 @@ function parseJsonFromMailBody(rawBody) {
     }
   }
   throw lastErr;
+}
+
+function normalizeDailyVocab(rawInput, packDate, examCategory) {
+  const empty = { idioms: [], oneWordSubstitutions: [], wordClusters: [] };
+  if (!rawInput || typeof rawInput !== 'object') return empty;
+
+  const src =
+    rawInput.vocab && typeof rawInput.vocab === 'object' && !Array.isArray(rawInput.vocab)
+      ? rawInput.vocab
+      : rawInput.daily_vocab && typeof rawInput.daily_vocab === 'object'
+      ? rawInput.daily_vocab
+      : rawInput;
+
+  const rawIdioms = Array.isArray(src.idioms)
+    ? src.idioms
+    : Array.isArray(src.idioms_phrases)
+    ? src.idioms_phrases
+    : [];
+  const idioms = rawIdioms
+    .filter((item) => item && (item.phrase || item.idiom || item.term || item.expression))
+    .map((item, idx) => ({
+      id: String(item.id || `daily_vocab_idiom_${packDate}_${examCategory}_${idx + 1}`),
+      phrase: String(item.phrase || item.idiom || item.term || item.expression || '').trim(),
+      meaning: String(item.meaning || item.definition || item.explanation || '').trim(),
+      example: String(item.example || item.usage || item.sentence || '').trim() || undefined,
+    }));
+
+  const rawOws = Array.isArray(src.one_word_substitutions)
+    ? src.one_word_substitutions
+    : Array.isArray(src.oneWordSubstitutions)
+    ? src.oneWordSubstitutions
+    : Array.isArray(src.ows)
+    ? src.ows
+    : Array.isArray(src.substitutions)
+    ? src.substitutions
+    : [];
+  const oneWordSubstitutions = rawOws
+    .filter((item) => item && (item.word || item.substitution || item.term || item.answer || item.phrase))
+    .map((item, idx) => ({
+      id: String(item.id || `daily_vocab_ows_${packDate}_${examCategory}_${idx + 1}`),
+      word: String(item.word || item.substitution || item.term || item.answer || '').trim(),
+      phrase: String(item.phrase || item.definition || item.description || item.clue || item.meaning || '').trim(),
+      meaning: String(item.meaning || item.note || '').trim() || undefined,
+      example: String(item.example || item.usage || '').trim() || undefined,
+    }));
+
+  const rawClusters = Array.isArray(src.identical_words)
+    ? src.identical_words
+    : Array.isArray(src.identicalWords)
+    ? src.identicalWords
+    : Array.isArray(src.word_clusters)
+    ? src.word_clusters
+    : Array.isArray(src.wordClusters)
+    ? src.wordClusters
+    : Array.isArray(src.word_groups)
+    ? src.word_groups
+    : Array.isArray(src.similar_words)
+    ? src.similar_words
+    : Array.isArray(src.nuance_words)
+    ? src.nuance_words
+    : [];
+
+  const wordClusters = rawClusters
+    .filter((group) => group && (group.base_word || group.baseWord || group.word || group.concept || group.title))
+    .map((group, idx) => {
+      const rawVariants = Array.isArray(group.variants)
+        ? group.variants
+        : Array.isArray(group.identical_words)
+        ? group.identical_words
+        : Array.isArray(group.identicalWords)
+        ? group.identicalWords
+        : Array.isArray(group.words)
+        ? group.words
+        : Array.isArray(group.items)
+        ? group.items
+        : Array.isArray(group.synonyms)
+        ? group.synonyms
+        : [];
+      const variants = rawVariants
+        .filter((v) => v && (v.word || v.term || v.label || typeof v === 'string'))
+        .map((v) =>
+          typeof v === 'string'
+            ? { word: v.trim(), meaning: '' }
+            : {
+                word: String(v.word || v.term || v.label || '').trim(),
+                meaning: String(v.meaning || v.definition || '').trim(),
+                purpose: String(v.purpose || v.nuance || v.context || v.use_case || '').trim() || undefined,
+                example: String(v.example || v.usage || '').trim() || undefined,
+              }
+        );
+      return {
+        id: String(group.id || `daily_vocab_cluster_${packDate}_${examCategory}_${idx + 1}`),
+        baseWord: String(group.base_word || group.baseWord || group.word || group.concept || group.title || '').trim(),
+        coreMeaning: String(group.core_meaning || group.coreMeaning || group.core_sense || group.sense || group.meaning || '').trim(),
+        variants,
+      };
+    });
+
+  return { idioms, oneWordSubstitutions, wordClusters };
 }
 
 function splitSubtopicsString(raw) {
@@ -146,27 +263,42 @@ function parseDailyMailContent({ text = '', html = '', subject = '', fallbackDat
   if (parsed) {
     try {
 
-      const examName = parsed.exam_name || parsed.exam || 'General Practice';
-      const examCategory = normalizeExamCategory(parsed.exam_category || examName);
-      const packDate = parsed.date || fallbackDate || getTodayDateString();
-      const mainTopic = parsed.main_topic || parsed.topic || subject || 'Daily Warm-Up';
+      const examName = parsed.exam_name || parsed.examName || parsed.exam || 'General Practice';
+      const examCategory = normalizeExamCategory(parsed.exam_category || parsed.examCategory || examName);
+      const packDate = parsed.date || parsed.packDate || fallbackDate || getTodayDateString();
 
-      const currentAffairs = Array.isArray(parsed.current_affairs)
+      const rawCaArray = Array.isArray(parsed.current_affairs)
         ? parsed.current_affairs
-            .filter((ca) => ca && (ca.headline || ca.paragraph))
-            .map((ca, idx) => ({
-              id: ca.id || `daily_ca_${packDate}_${examCategory}_${idx + 1}`,
-              type: String(ca.type || ca.category || 'Current Affairs').trim(),
-              headline: String(ca.headline || ca.title || `Brief #${idx + 1}`).trim(),
-              paragraph: String(ca.paragraph || ca.summary || '').trim(),
-              examHook: String(ca.exam_hook || ca.examHook || '').trim(),
-            }))
+        : Array.isArray(parsed.currentAffairs)
+        ? parsed.currentAffairs
         : [];
+
+      const currentAffairs = rawCaArray
+        .filter((ca) => ca && (ca.headline || ca.paragraph))
+        .map((ca, idx) => ({
+          id: ca.id || `daily_ca_${packDate}_${examCategory}_${idx + 1}`,
+          type: String(ca.type || ca.category || 'Current Affairs').trim(),
+          headline: String(ca.headline || ca.title || `Brief #${idx + 1}`).trim(),
+          paragraph: String(ca.paragraph || ca.summary || '').trim(),
+          examHook: String(ca.exam_hook || ca.examHook || '').trim(),
+        }));
+
+      const vocab = normalizeDailyVocab(parsed, packDate, examCategory);
+
+      const mainTopic =
+        parsed.main_topic ||
+        parsed.mainTopic ||
+        parsed.topic ||
+        (currentAffairs[0]?.headline ? currentAffairs[0].headline : '') ||
+        subject ||
+        'Daily Study Brief';
 
       const warmupQuestions = [];
       const coldStartBySubject =
         parsed.cold_start_by_subject && typeof parsed.cold_start_by_subject === 'object' && !Array.isArray(parsed.cold_start_by_subject)
           ? parsed.cold_start_by_subject
+          : parsed.coldStartBySubject && typeof parsed.coldStartBySubject === 'object' && !Array.isArray(parsed.coldStartBySubject)
+          ? parsed.coldStartBySubject
           : null;
       const coldStartSubjects = [];
 
@@ -195,6 +327,8 @@ function parseDailyMailContent({ text = '', html = '', subject = '', fallbackDat
 
       const rawQuestions = Array.isArray(parsed.warmup_questions)
         ? parsed.warmup_questions
+        : Array.isArray(parsed.warmupQuestions)
+        ? parsed.warmupQuestions
         : Array.isArray(parsed.questions)
         ? parsed.questions
         : [];
@@ -310,6 +444,9 @@ function parseDailyMailContent({ text = '', html = '', subject = '', fallbackDat
         });
       }
 
+      const vocabTotalCount =
+        vocab.idioms.length + vocab.oneWordSubstitutions.length + vocab.wordClusters.length;
+
       let agendaTasks;
       if (Array.isArray(parsed.agenda_tasks)) {
         agendaTasks = parsed.agenda_tasks.map((t) =>
@@ -320,7 +457,7 @@ function parseDailyMailContent({ text = '', html = '', subject = '', fallbackDat
                 estimatedMinutes: Number(t.estimatedMinutes || t.minutes || 25),
               }
         );
-      } else if (coldStartSubjects.length > 0 || currentAffairs.length > 0) {
+      } else if (coldStartSubjects.length > 0 || currentAffairs.length > 0 || vocabTotalCount > 0) {
         agendaTasks = [];
         if (warmupQuestions.length > 0) {
           agendaTasks.push({
@@ -332,6 +469,12 @@ function parseDailyMailContent({ text = '', html = '', subject = '', fallbackDat
           agendaTasks.push({
             title: `Current Affairs Digest (${currentAffairs.length} briefs)`,
             estimatedMinutes: Math.max(20, currentAffairs.length * 3),
+          });
+        }
+        if (vocabTotalCount > 0) {
+          agendaTasks.push({
+            title: `Daily Vocab (${vocab.idioms.length} idioms, ${vocab.oneWordSubstitutions.length} OWS, ${vocab.wordClusters.length} clusters)`,
+            estimatedMinutes: 20,
           });
         }
       } else {
@@ -349,8 +492,9 @@ function parseDailyMailContent({ text = '', html = '', subject = '', fallbackDat
         focusPatterns,
         agendaTasks,
         currentAffairs,
+        vocab,
         unmockedBlueprintId: parsed.unmocked_blueprint_id || null,
-        rawPayload: parsed,
+        rawPayload: { ...parsed, vocab },
       };
     } catch (err) {
       console.error('[Nudge MailParser] JSON parse failed:', err.message);
@@ -403,6 +547,7 @@ function parseDailyMailContent({ text = '', html = '', subject = '', fallbackDat
         focusPatterns: [],
         agendaTasks: [{ title: `${examName}: ${mainTopic}`, estimatedMinutes: 30 }],
         currentAffairs: [],
+        vocab: { idioms: [], oneWordSubstitutions: [], wordClusters: [] },
         unmockedBlueprintId: null,
         rawPayload: {
           date: packDate,
@@ -465,6 +610,9 @@ function parseDailyUpdateRow(row) {
 
 async function saveDailyPackToDb(dbAccess, pack, meta = {}) {
   const { dbRun, dbAll } = normalizeDbAccess(dbAccess);
+  const serializedVocab = JSON.stringify(
+    pack.vocab || { idioms: [], oneWordSubstitutions: [], wordClusters: [] }
+  );
   const commonParams = [
     pack.packDate,
     pack.examCategory,
@@ -476,6 +624,7 @@ async function saveDailyPackToDb(dbAccess, pack, meta = {}) {
     JSON.stringify(pack.focusPatterns || []),
     JSON.stringify(pack.agendaTasks || []),
     JSON.stringify(pack.currentAffairs || []),
+    serializedVocab,
     pack.unmockedBlueprintId,
     meta.subject || null,
     meta.sender || null,
@@ -487,10 +636,10 @@ async function saveDailyPackToDb(dbAccess, pack, meta = {}) {
       INSERT INTO nudge_daily_packs (
         pack_date, exam_category, exam_name, main_topic, subject_name,
         estimated_minutes, warmup_questions_json, focus_patterns_json,
-        agenda_tasks_json, current_affairs_json, unmocked_blueprint_id,
+        agenda_tasks_json, current_affairs_json, vocab_json, unmocked_blueprint_id,
         raw_email_subject, source_sender
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(pack_date, exam_category, exam_name) DO UPDATE SET
         main_topic = excluded.main_topic,
         subject_name = excluded.subject_name,
@@ -499,6 +648,7 @@ async function saveDailyPackToDb(dbAccess, pack, meta = {}) {
         focus_patterns_json = excluded.focus_patterns_json,
         agenda_tasks_json = excluded.agenda_tasks_json,
         current_affairs_json = excluded.current_affairs_json,
+        vocab_json = excluded.vocab_json,
         unmocked_blueprint_id = excluded.unmocked_blueprint_id,
         raw_email_subject = excluded.raw_email_subject,
         source_sender = excluded.source_sender,
@@ -514,12 +664,53 @@ async function saveDailyPackToDb(dbAccess, pack, meta = {}) {
         INSERT INTO nudge_daily_packs (
           pack_date, exam_category, exam_name, main_topic, subject_name,
           estimated_minutes, warmup_questions_json, focus_patterns_json,
+          agenda_tasks_json, current_affairs_json, vocab_json, unmocked_blueprint_id,
+          raw_email_subject, source_sender
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(pack_date, exam_category) DO UPDATE SET
+          exam_name = excluded.exam_name,
+          main_topic = excluded.main_topic,
+          subject_name = excluded.subject_name,
+          estimated_minutes = excluded.estimated_minutes,
+          warmup_questions_json = excluded.warmup_questions_json,
+          focus_patterns_json = excluded.focus_patterns_json,
+          agenda_tasks_json = excluded.agenda_tasks_json,
+          current_affairs_json = excluded.current_affairs_json,
+          vocab_json = excluded.vocab_json,
+          unmocked_blueprint_id = excluded.unmocked_blueprint_id,
+          raw_email_subject = excluded.raw_email_subject,
+          source_sender = excluded.source_sender,
+          created_at = CURRENT_TIMESTAMP
+      `,
+        commonParams
+      );
+    } else if (msg.includes('no column named vocab_json') || msg.includes('has no column named vocab_json')) {
+      const noVocabParams = [
+        pack.packDate,
+        pack.examCategory,
+        pack.examName,
+        pack.mainTopic,
+        pack.subjectName,
+        pack.estimatedMinutes,
+        JSON.stringify(pack.warmupQuestions || []),
+        JSON.stringify(pack.focusPatterns || []),
+        JSON.stringify(pack.agendaTasks || []),
+        JSON.stringify(pack.currentAffairs || []),
+        pack.unmockedBlueprintId,
+        meta.subject || null,
+        meta.sender || null,
+      ];
+      await dbRun(
+        `
+        INSERT INTO nudge_daily_packs (
+          pack_date, exam_category, exam_name, main_topic, subject_name,
+          estimated_minutes, warmup_questions_json, focus_patterns_json,
           agenda_tasks_json, current_affairs_json, unmocked_blueprint_id,
           raw_email_subject, source_sender
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(pack_date, exam_category) DO UPDATE SET
-          exam_name = excluded.exam_name,
+        ON CONFLICT(pack_date, exam_category, exam_name) DO UPDATE SET
           main_topic = excluded.main_topic,
           subject_name = excluded.subject_name,
           estimated_minutes = excluded.estimated_minutes,
@@ -532,7 +723,7 @@ async function saveDailyPackToDb(dbAccess, pack, meta = {}) {
           source_sender = excluded.source_sender,
           created_at = CURRENT_TIMESTAMP
       `,
-        commonParams
+        noVocabParams
       );
     } else if (msg.includes('no column named current_affairs_json') || msg.includes('has no column named current_affairs_json')) {
       await dbRun(
@@ -713,6 +904,7 @@ async function syncDailyEmailsOnce(dbAccess, options = {}) {
 module.exports = {
   normalizeExamCategory,
   getTodayDateString,
+  normalizeDailyVocab,
   parseDailyMailContent,
   parseDailyUpdateRow,
   resolveDailyUpdatesMode,

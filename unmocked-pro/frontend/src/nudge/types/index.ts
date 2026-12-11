@@ -35,6 +35,41 @@ export interface CurrentAffairItem {
   examHook?: string;
 }
 
+export interface VocabIdiomItem {
+  id: string;
+  phrase: string;
+  meaning: string;
+  example?: string;
+}
+
+export interface VocabOneWordItem {
+  id: string;
+  word: string;
+  phrase: string;
+  meaning?: string;
+  example?: string;
+}
+
+export interface VocabWordVariant {
+  word: string;
+  meaning: string;
+  purpose?: string;
+  example?: string;
+}
+
+export interface VocabWordClusterItem {
+  id: string;
+  baseWord: string;
+  coreMeaning: string;
+  variants: VocabWordVariant[];
+}
+
+export interface DailyVocabPack {
+  idioms: VocabIdiomItem[];
+  oneWordSubstitutions: VocabOneWordItem[];
+  wordClusters: VocabWordClusterItem[];
+}
+
 export interface ExamStageOption {
   id: string;
   label: string;

@@ -4,6 +4,7 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const {
   getTodayDateString,
+  normalizeDailyVocab,
   parseDailyMailContent,
   parseDailyUpdateRow,
   saveDailyPackToDb,
@@ -12,6 +13,7 @@ const {
 const {
   SHEET_SETTINGS_KEY,
   buildGoogleSheetCsvUrl,
+  getLastSyncDiagnostics,
   resolveConfiguredSheetUrl,
   syncGoogleSheetOnce,
 } = require('./googleSheetSync');
@@ -52,6 +54,7 @@ function mapPackRow(r) {
     focusPatterns: safeJsonParse(r.focus_patterns_json, []),
     agendaTasks: safeJsonParse(r.agenda_tasks_json, []),
     currentAffairs: safeJsonParse(r.current_affairs_json, []),
+    vocab: normalizeDailyVocab(safeJsonParse(r.vocab_json, {}), r.pack_date, r.exam_category),
     unmockedBlueprintId: r.unmocked_blueprint_id,
   };
 }
@@ -73,6 +76,7 @@ function mapUnmockedUpdateRows(rows) {
         focusPatterns: parsed.focusPatterns,
         agendaTasks: parsed.agendaTasks,
         currentAffairs: parsed.currentAffairs || [],
+        vocab: parsed.vocab || { idioms: [], oneWordSubstitutions: [], wordClusters: [] },
         unmockedBlueprintId: parsed.unmockedBlueprintId,
       };
     })
@@ -989,6 +993,7 @@ function registerNudgeRoutes(app, deps) {
         { dbRun: db.qRun, dbAll: db.qAll, dbGet: db.qGet },
         {
           sheetUrl: sheetUrlOverride,
+          trigger: 'manual',
           lookbackDays: body.lookbackDays !== undefined ? Number(body.lookbackDays) : undefined,
         }
       );
@@ -1016,18 +1021,29 @@ function registerNudgeRoutes(app, deps) {
 
   async function loadRecentPacksSummary() {
     const rows = await db.qAll(
-      'SELECT pack_date, exam_category, exam_name, main_topic, warmup_questions_json, current_affairs_json, source_sender, created_at FROM nudge_daily_packs ORDER BY pack_date DESC, id DESC LIMIT 12'
+      'SELECT pack_date, exam_category, exam_name, main_topic, warmup_questions_json, current_affairs_json, vocab_json, source_sender, created_at FROM nudge_daily_packs ORDER BY pack_date DESC, id DESC LIMIT 12'
     );
-    return rows.map((r) => ({
-      packDate: r.pack_date,
-      examCategory: r.exam_category,
-      examName: r.exam_name,
-      mainTopic: r.main_topic,
-      warmupCount: safeJsonParse(r.warmup_questions_json, []).length,
-      currentAffairsCount: safeJsonParse(r.current_affairs_json, []).length,
-      source: r.source_sender || 'sync',
-      updatedAt: r.created_at,
-    }));
+    return rows.map((r) => {
+      const vocab = normalizeDailyVocab(safeJsonParse(r.vocab_json, {}), r.pack_date, r.exam_category);
+      const vocabCount =
+        vocab.idioms.length + vocab.oneWordSubstitutions.length + vocab.wordClusters.length;
+      return {
+        packDate: r.pack_date,
+        examCategory: r.exam_category,
+        examName: r.exam_name,
+        mainTopic: r.main_topic,
+        warmupCount: safeJsonParse(r.warmup_questions_json, []).length,
+        currentAffairsCount: safeJsonParse(r.current_affairs_json, []).length,
+        vocabCount,
+        vocabBreakdown: {
+          idioms: vocab.idioms.length,
+          ows: vocab.oneWordSubstitutions.length,
+          clusters: vocab.wordClusters.length,
+        },
+        source: r.source_sender || 'sync',
+        updatedAt: r.created_at,
+      };
+    });
   }
 
   app.get('/api/admin/daily-sheet', async (req, res) => {
@@ -1043,12 +1059,14 @@ function registerNudgeRoutes(app, deps) {
       const envSheetUrl = String(process.env.GOOGLE_SHEET_URL || '').trim();
       const sheetUrl = savedSheetUrl || envSheetUrl;
       const recentPacks = await loadRecentPacksSummary();
+      const lastSync = await getLastSyncDiagnostics(db.qGet);
 
       res.json({
         sheetUrl,
         savedSheetUrl,
         envSheetUrl,
         recentPacks,
+        lastSync,
       });
     } catch (err) {
       console.error('[Admin DailySheet GET Error]:', err);
@@ -1071,6 +1089,7 @@ function registerNudgeRoutes(app, deps) {
           await db.qRun('DELETE FROM global_settings WHERE key = ?', [SHEET_SETTINGS_KEY]);
           const fallbackUrl = await resolveConfiguredSheetUrl(db.qGet);
           const recentPacks = await loadRecentPacksSummary();
+          const lastSync = await getLastSyncDiagnostics(db.qGet);
           return res.json({
             ok: true,
             cleared: true,
@@ -1079,6 +1098,7 @@ function registerNudgeRoutes(app, deps) {
             rowsScanned: 0,
             dates: [],
             recentPacks,
+            lastSync,
           });
         }
 
@@ -1094,14 +1114,16 @@ function registerNudgeRoutes(app, deps) {
       const activeUrl = cleanedInput || (await resolveConfiguredSheetUrl(db.qGet));
       const syncRes = await syncGoogleSheetOnce(
         { dbRun: db.qRun, dbAll: db.qAll, dbGet: db.qGet },
-        { sheetUrl: activeUrl }
+        { sheetUrl: activeUrl, trigger: 'admin' }
       );
       const recentPacks = await loadRecentPacksSummary();
+      const lastSync = await getLastSyncDiagnostics(db.qGet);
 
       res.json({
         ...syncRes,
         sheetUrl: activeUrl,
         recentPacks,
+        lastSync,
       });
     } catch (err) {
       console.error('[Admin DailySheet POST Error]:', err);
