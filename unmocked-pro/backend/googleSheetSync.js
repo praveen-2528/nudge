@@ -1,5 +1,6 @@
 const {
   getTodayDateString,
+  tryParseJsonCandidate,
   parseDailyMailContent,
   saveDailyPackToDb,
 } = require('./dailyMailCore');
@@ -317,26 +318,11 @@ function parseSheetCellValue(rawCell) {
   const fenced = cleaned.match(/^```(?:json)?\s*([\s\S]*?)```$/i);
   const candidate = fenced ? fenced[1].trim() : cleaned;
 
-  const stripTrailing = (s) => s.replace(/,\s*([}\]])/g, '$1');
-  const attempts = [
-    () => candidate,
-    () => candidate.replace(/[\x00-\x09\x0B\x0C\x0E-\x1F]/g, ' '),
-    () => stripTrailing(candidate.replace(/[\x00-\x1F]/g, ' ')),
-    () =>
-      stripTrailing(
-        candidate.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[\x00-\x1F]/g, ' ')
-      ),
-  ];
-
-  let lastErr = null;
-  for (const fn of attempts) {
-    try {
-      return { ok: true, empty: false, value: JSON.parse(fn()) };
-    } catch (err) {
-      lastErr = err;
-    }
+  try {
+    return { ok: true, empty: false, value: tryParseJsonCandidate(candidate) };
+  } catch (err) {
+    return { ok: false, empty: false, error: err?.message || 'Invalid JSON syntax' };
   }
-  return { ok: false, empty: false, error: lastErr?.message || 'Invalid JSON syntax' };
 }
 
 function extractPacksFromCsv(csvText, lookbackDays = 0) {
@@ -398,6 +384,26 @@ function extractPacksFromCsv(csvText, lookbackDays = 0) {
         }
       }
 
+      if (caRaw) {
+        const res = parseSheetCellValue(caRaw);
+        if (res.ok && res.value) {
+          parsedParts += 1;
+          if (Array.isArray(res.value)) {
+            combined.current_affairs = res.value;
+          } else if (typeof res.value === 'object') {
+            // Preserve legacy full-pack keys (e.g. cold_start_by_subject, warmup_questions, subtopics, vocab) when pasted in Col B
+            combined = { ...res.value, ...combined };
+            const arr =
+              res.value.current_affairs ||
+              res.value.currentAffairs ||
+              (res.value.headline || res.value.paragraph ? [res.value] : []);
+            combined.current_affairs = arr;
+          }
+        } else if (!res.ok) {
+          cellFailures.push(`CurrentAffairs: ${res.error}`);
+        }
+      }
+
       if (qaRaw) {
         const res = parseSheetCellValue(qaRaw);
         if (res.ok && res.value) {
@@ -409,33 +415,6 @@ function extractPacksFromCsv(csvText, lookbackDays = 0) {
           }
         } else if (!res.ok) {
           cellFailures.push(`ColdStart_QA: ${res.error}`);
-        }
-      }
-
-      if (caRaw) {
-        const res = parseSheetCellValue(caRaw);
-        if (res.ok && res.value) {
-          parsedParts += 1;
-          if (Array.isArray(res.value)) {
-            combined.current_affairs = res.value;
-          } else if (typeof res.value === 'object') {
-            const arr =
-              res.value.current_affairs ||
-              res.value.currentAffairs ||
-              (res.value.headline || res.value.paragraph ? [res.value] : []);
-            combined.current_affairs = arr;
-            if (!combined.main_topic && (res.value.main_topic || res.value.mainTopic)) {
-              combined.main_topic = res.value.main_topic || res.value.mainTopic;
-            }
-            if (!combined.exam_name && (res.value.exam_name || res.value.examName)) {
-              combined.exam_name = res.value.exam_name || res.value.examName;
-            }
-            if (!combined.date && (res.value.date || res.value.packDate)) {
-              combined.date = res.value.date || res.value.packDate;
-            }
-          }
-        } else if (!res.ok) {
-          cellFailures.push(`CurrentAffairs: ${res.error}`);
         }
       }
 

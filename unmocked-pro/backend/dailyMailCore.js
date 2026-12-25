@@ -58,22 +58,55 @@ function stripTrailingJsonCommas(str) {
   return String(str || '').replace(/,\s*([}\]])/g, '$1');
 }
 
-function parseJsonFromMailBody(rawBody) {
-  const entityDecoded = decodeMailEntities(rawBody).replace(/^\uFEFF/, '');
-  const fenced = entityDecoded.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced
-    ? fenced[1].trim()
-    : (entityDecoded.match(DAILY_JSON_KEY_PATTERN) || [])[0];
+function balanceUnclosedJsonDelimiters(str) {
+  const stack = [];
+  let inString = false;
+  let escape = false;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (inString) {
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (ch === '\\') {
+        escape = true;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '{') stack.push('}');
+    else if (ch === '[') stack.push(']');
+    else if (ch === '}' || ch === ']') {
+      if (stack.length > 0 && stack[stack.length - 1] === ch) {
+        stack.pop();
+      }
+    }
+  }
+  if (inString || stack.length === 0 || stack.length > 4) return str;
+  return str + stack.reverse().join('');
+}
 
-  if (!candidate) return null;
-
+function tryParseJsonCandidate(candidate) {
+  const base = String(candidate || '').trim();
   const attempts = [
-    () => candidate.replace(/[\x00-\x09\x0B\x0C\x0E-\x1F]/g, ' '),
-    () => candidate.replace(/[\x00-\x1F]/g, ' '),
-    () => stripTrailingJsonCommas(candidate.replace(/[\x00-\x1F]/g, ' ')),
+    () => base,
+    () => base.replace(/[\x00-\x09\x0B\x0C\x0E-\x1F]/g, ' '),
+    () => stripTrailingJsonCommas(base.replace(/[\x00-\x1F]/g, ' ')),
     () =>
-      stripTrailingJsonCommas(
-        candidate.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[\x00-\x1F]/g, ' ')
+      balanceUnclosedJsonDelimiters(
+        stripTrailingJsonCommas(base.replace(/[\x00-\x1F]/g, ' '))
+      ),
+    () =>
+      balanceUnclosedJsonDelimiters(
+        stripTrailingJsonCommas(
+          base.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[\x00-\x1F]/g, ' ')
+        )
       ),
   ];
 
@@ -86,6 +119,17 @@ function parseJsonFromMailBody(rawBody) {
     }
   }
   throw lastErr;
+}
+
+function parseJsonFromMailBody(rawBody) {
+  const entityDecoded = decodeMailEntities(rawBody).replace(/^\uFEFF/, '');
+  const fenced = entityDecoded.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced
+    ? fenced[1].trim()
+    : (entityDecoded.match(DAILY_JSON_KEY_PATTERN) || [])[0];
+
+  if (!candidate) return null;
+  return tryParseJsonCandidate(candidate);
 }
 
 function normalizeDailyVocab(rawInput, packDate, examCategory) {
@@ -124,13 +168,19 @@ function normalizeDailyVocab(rawInput, packDate, examCategory) {
     : [];
   const oneWordSubstitutions = rawOws
     .filter((item) => item && (item.word || item.substitution || item.term || item.answer || item.phrase))
-    .map((item, idx) => ({
-      id: String(item.id || `daily_vocab_ows_${packDate}_${examCategory}_${idx + 1}`),
-      word: String(item.word || item.substitution || item.term || item.answer || '').trim(),
-      phrase: String(item.phrase || item.definition || item.description || item.clue || item.meaning || '').trim(),
-      meaning: String(item.meaning || item.note || '').trim() || undefined,
-      example: String(item.example || item.usage || '').trim() || undefined,
-    }));
+    .map((item, idx) => {
+      const phrase = String(
+        item.phrase || item.definition || item.description || item.clue || item.meaning || ''
+      ).trim();
+      const rawNote = String(item.meaning || item.note || '').trim();
+      return {
+        id: String(item.id || `daily_vocab_ows_${packDate}_${examCategory}_${idx + 1}`),
+        word: String(item.word || item.substitution || item.term || item.answer || '').trim(),
+        phrase,
+        meaning: rawNote && rawNote !== phrase ? rawNote : undefined,
+        example: String(item.example || item.usage || '').trim() || undefined,
+      };
+    });
 
   const rawClusters = Array.isArray(src.identical_words)
     ? src.identical_words
@@ -149,7 +199,17 @@ function normalizeDailyVocab(rawInput, packDate, examCategory) {
     : [];
 
   const wordClusters = rawClusters
-    .filter((group) => group && (group.base_word || group.baseWord || group.word || group.concept || group.title))
+    .filter(
+      (group) =>
+        group &&
+        (group.base_word ||
+          group.baseWord ||
+          group.word ||
+          group.group ||
+          group.concept ||
+          group.title ||
+          group.label)
+    )
     .map((group, idx) => {
       const rawVariants = Array.isArray(group.variants)
         ? group.variants
@@ -166,20 +226,40 @@ function normalizeDailyVocab(rawInput, packDate, examCategory) {
         : [];
       const variants = rawVariants
         .filter((v) => v && (v.word || v.term || v.label || typeof v === 'string'))
-        .map((v) =>
-          typeof v === 'string'
-            ? { word: v.trim(), meaning: '' }
-            : {
-                word: String(v.word || v.term || v.label || '').trim(),
-                meaning: String(v.meaning || v.definition || '').trim(),
-                purpose: String(v.purpose || v.nuance || v.context || v.use_case || '').trim() || undefined,
-                example: String(v.example || v.usage || '').trim() || undefined,
-              }
-        );
+        .map((v) => {
+          if (typeof v === 'string') return { word: v.trim(), meaning: '' };
+          const rawMeaning = String(v.meaning || v.definition || '').trim();
+          const rawUsage = String(v.usage || '').trim();
+          const rawExample = String(v.example || '').trim();
+          return {
+            word: String(v.word || v.term || v.label || '').trim(),
+            meaning: rawMeaning || rawUsage,
+            purpose: String(v.purpose || v.nuance || v.context || v.use_case || '').trim() || undefined,
+            example: (rawExample || (rawMeaning && rawUsage ? rawUsage : '')).trim() || undefined,
+          };
+        });
       return {
         id: String(group.id || `daily_vocab_cluster_${packDate}_${examCategory}_${idx + 1}`),
-        baseWord: String(group.base_word || group.baseWord || group.word || group.concept || group.title || '').trim(),
-        coreMeaning: String(group.core_meaning || group.coreMeaning || group.core_sense || group.sense || group.meaning || '').trim(),
+        baseWord: String(
+          group.base_word ||
+            group.baseWord ||
+            group.word ||
+            group.group ||
+            group.concept ||
+            group.title ||
+            group.label ||
+            ''
+        ).trim(),
+        coreMeaning: String(
+          group.core_meaning ||
+            group.coreMeaning ||
+            group.core_sense ||
+            group.sense ||
+            group.nuance ||
+            group.meaning ||
+            group.description ||
+            ''
+        ).trim(),
         variants,
       };
     });
@@ -218,6 +298,7 @@ function slugifyToken(raw) {
 }
 
 function mapWarmupQuestion(q, { id, topicId, examCategory, subjectName, idx = 0 }) {
+  const rawTrick = q.quickTrick || q.quick_trick || q.trick || q.trap;
   return {
     id,
     topicId,
@@ -225,10 +306,10 @@ function mapWarmupQuestion(q, { id, topicId, examCategory, subjectName, idx = 0 
     subjectName: q.subject ? String(q.subject).trim() : subjectName,
     topicName: q.topic ? String(q.topic).trim() : subjectName,
     difficulty: [1, 2, 3].includes(Number(q.difficulty)) ? Number(q.difficulty) : idx === 0 ? 1 : 2,
-    prompt: String(q.prompt).trim(),
+    prompt: String(q.prompt || q.q || q.question || '').trim(),
     answer: String(q.answer).trim(),
     explanation: String(q.explanation || 'Review the core shortcut from today’s brief.').trim(),
-    quickTrick: q.quickTrick || q.trick ? String(q.quickTrick || q.trick).trim() : undefined,
+    quickTrick: rawTrick ? String(rawTrick).trim() : undefined,
     history: [],
     isDaily: true,
   };
@@ -307,7 +388,7 @@ function parseDailyMailContent({ text = '', html = '', subject = '', fallbackDat
           if (!Array.isArray(list)) continue;
           const cleanSubject = String(subjectKey).trim();
           const subjSlug = slugifyToken(cleanSubject);
-          const validQs = list.filter((q) => q && q.prompt && q.answer);
+          const validQs = list.filter((q) => q && (q.prompt || q.q || q.question) && q.answer !== undefined && q.answer !== null && String(q.answer).trim() !== '');
           if (validQs.length > 0) {
             coldStartSubjects.push(cleanSubject);
           }
@@ -334,7 +415,7 @@ function parseDailyMailContent({ text = '', html = '', subject = '', fallbackDat
         : [];
 
       rawQuestions
-        .filter((q) => q && q.prompt && q.answer)
+        .filter((q) => q && (q.prompt || q.q || q.question) && q.answer !== undefined && q.answer !== null && String(q.answer).trim() !== '')
         .forEach((q, idx) => {
           const itemSubj = String(q.subject || parsed.subject_name || parsed.subject || 'Daily Warm-Up').trim();
           warmupQuestions.push(
@@ -904,6 +985,7 @@ async function syncDailyEmailsOnce(dbAccess, options = {}) {
 module.exports = {
   normalizeExamCategory,
   getTodayDateString,
+  tryParseJsonCandidate,
   normalizeDailyVocab,
   parseDailyMailContent,
   parseDailyUpdateRow,
