@@ -14,5 +14,6 @@
     "allowJs": true,
     "types": ["vite/client"]
   },
-  "include": ["src/nudge"]
+  "include": ["src/nudge", "src/steno"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]
 }

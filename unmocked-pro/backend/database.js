@@ -810,9 +810,47 @@ function createConnection() {
               reject(nudgeErr);
               return;
             }
-            migrateCompositeKeys(conn)
-              .then(() => resolve())
-              .catch(reject);
+            conn.run(
+              `CREATE TABLE IF NOT EXISTS steno_attempts (
+                id TEXT NOT NULL,
+                user_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                passage_title TEXT NOT NULL,
+                master_text TEXT NOT NULL,
+                typed_text TEXT NOT NULL,
+                dictation_wpm INTEGER NOT NULL DEFAULT 80,
+                grade TEXT NOT NULL DEFAULT 'grade-d',
+                category TEXT NOT NULL DEFAULT 'UR',
+                language TEXT NOT NULL DEFAULT 'en',
+                error_percentage REAL NOT NULL DEFAULT 0,
+                qualified INTEGER NOT NULL DEFAULT 0,
+                master_word_count INTEGER NOT NULL DEFAULT 0,
+                full_mistakes INTEGER NOT NULL DEFAULT 0,
+                half_mistakes INTEGER NOT NULL DEFAULT 0,
+                result_json TEXT NOT NULL,
+                PRIMARY KEY (user_id, id),
+                FOREIGN KEY (user_id) REFERENCES users (id)
+              )`,
+              (stenoErr) => {
+                if (stenoErr) {
+                  reject(stenoErr);
+                  return;
+                }
+                conn.run(
+                  `CREATE INDEX IF NOT EXISTS idx_steno_attempts_user_created
+                   ON steno_attempts (user_id, created_at DESC)`,
+                  (idxErr) => {
+                    if (idxErr) {
+                      reject(idxErr);
+                      return;
+                    }
+                    migrateCompositeKeys(conn)
+                      .then(() => resolve())
+                      .catch(reject);
+                  }
+                );
+              }
+            );
           }
         );
       });

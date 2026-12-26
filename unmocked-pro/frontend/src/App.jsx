@@ -7,6 +7,7 @@ import Navbar from './components/Navbar';
 import FriendsPanel from './components/FriendsPanel';
 import GlobalChatBubble from './components/GlobalChatBubble';
 import NudgeHome from './nudge/NudgeHome';
+import StenoApp from './steno/StenoApp';
 import Login from './pages/Login';
 import ResetPassword from './pages/ResetPassword';
 import Dashboard from './pages/Dashboard';
@@ -49,13 +50,15 @@ function App() {
 
   const isNudgeRoute = location.pathname === '/' || location.pathname === '/upload-db';
   const isTestUI = location.pathname.startsWith('/test') || location.pathname.startsWith('/review') || location.pathname.startsWith('/quiz-duel');
+  const isStenoRoute = location.pathname.startsWith('/steno');
   const isAuth = location.pathname === '/login' || location.pathname === '/signup' || location.pathname === '/reset-password';
-  const showUnmockedGlobalUI = !isNudgeRoute && !isTestUI && !isAuth;
+  const showUnmockedGlobalUI = !isNudgeRoute && !isTestUI && !isAuth && !isStenoRoute;
 
   useEffect(() => {
     document.body.classList.toggle('nudge-surface', isNudgeRoute);
     document.body.classList.toggle('unmocked-exam-ui', isTestUI);
-    document.body.classList.toggle('nudge-match', !isTestUI && !isNudgeRoute);
+    document.body.classList.toggle('steno-surface', isStenoRoute);
+    document.body.classList.toggle('nudge-match', !isTestUI && !isNudgeRoute && !isStenoRoute);
     try {
       const savedTheme = localStorage.getItem('nudge_theme');
       if (isTestUI) {
@@ -70,7 +73,7 @@ function App() {
     } catch {
       // Ignore storage errors
     }
-  }, [isNudgeRoute, isTestUI]);
+  }, [isNudgeRoute, isTestUI, isStenoRoute]);
 
   useEffect(() => {
     if (user?.id) {
@@ -80,11 +83,11 @@ function App() {
 
   return (
     <>
-      {!isTestUI && !isNudgeRoute && <RainBackground />}
+      {!isTestUI && !isNudgeRoute && !isStenoRoute && <RainBackground />}
       {showUnmockedGlobalUI && <Navbar />}
 
       {/* Global Friends & Chat System */}
-      {user?.id && !isNudgeRoute && (
+      {user?.id && !isNudgeRoute && !isStenoRoute && (
         <>
           <GlobalChatBubble />
           <FriendsPanel />
@@ -93,6 +96,7 @@ function App() {
 
       <Routes>
         <Route path="/" element={<NudgeHome />} />
+        <Route path="/steno" element={<StenoApp />} />
         <Route path="/upload-db" element={UploadDbPage ? <UploadDbPage /> : <UploadDbMissing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />

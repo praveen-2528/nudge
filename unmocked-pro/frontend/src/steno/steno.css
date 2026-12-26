@@ -1,0 +1,1528 @@
+.steno-app {
+  --bg-page: #f4f6fa;
+  --bg-card: #ffffff;
+  --bg-subtle: #f8fafc;
+  --bg-dark: #0f172a;
+  --bg-dark-elevated: #1e293b;
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: #eff6ff;
+
+  --pass: #047857;
+  --pass-bg: #ecfdf5;
+  --pass-border: #a7f3d0;
+
+  --half: #b45309;
+  --half-bg: #fffbeb;
+  --half-border: #fde68a;
+
+  --full: #b91c1c;
+  --full-bg: #fef2f2;
+  --full-border: #fecaca;
+
+  --info: #0369a1;
+  --info-bg: #f0f9ff;
+  --info-border: #bae6fd;
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.07);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+}
+
+.steno-app, .steno-app * {
+  box-sizing: border-box;
+}
+
+body.steno-surface, .steno-app {
+  margin: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    sans-serif;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.steno-app button,
+.steno-app input,
+.steno-app select,
+.steno-app textarea {
+  font: inherit;
+}
+
+.steno-app button {
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.steno-app .app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
+}
+
+/* Header & Stepper */
+.steno-app .top-header {
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+
+.steno-app .top-header-inner {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 8px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.steno-app .brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.steno-app .brand-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
+}
+
+.steno-app .brand-title {
+  font-size: 0.94rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.steno-app .brand-subtitle {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 1380px) {
+  .steno-app .brand-subtitle {
+    display: none;
+  }
+}
+
+.steno-app .stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.steno-app .step-pill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.steno-app .step-pill.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+.steno-app .step-pill.completed {
+  background: var(--pass-bg);
+  color: var(--pass);
+  border-color: var(--pass-border);
+}
+
+.steno-app .step-num {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.steno-app .step-pill.active .step-num {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.steno-app .step-pill.completed .step-num {
+  background: rgba(4, 120, 87, 0.16);
+}
+
+.steno-app .header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Main container */
+.steno-app .main-content {
+  max-width: 1280px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Reusable cards & buttons */
+.steno-app .card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  padding: 20px;
+  min-width: 0;
+}
+
+.steno-app .card-title {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.steno-app .card-subtitle {
+  margin: 0 0 16px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.steno-app .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: var(--radius-sm);
+  padding: 9px 15px;
+  font-weight: 600;
+  font-size: 0.88rem;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    transform 0.1s ease;
+}
+
+.steno-app .btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.steno-app .btn-primary {
+  background: var(--accent);
+  color: #fff;
+}
+
+.steno-app .btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.steno-app .btn-secondary {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.steno-app .btn-secondary:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+.steno-app .btn-success {
+  background: var(--pass);
+  color: #fff;
+}
+
+.steno-app .btn-success:hover:not(:disabled) {
+  background: #065f46;
+}
+
+.steno-app .btn-danger {
+  background: var(--full);
+  color: #fff;
+}
+
+.steno-app .btn-danger:hover:not(:disabled) {
+  background: #991b1b;
+}
+
+.steno-app .btn-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.steno-app .btn-ghost:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.steno-app .btn-lg {
+  padding: 12px 20px;
+  font-size: 0.96rem;
+}
+
+.steno-app .btn-sm {
+  padding: 6px 11px;
+  font-size: 0.8rem;
+}
+
+/* Setup Stage Grid */
+.steno-app .setup-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .steno-app .setup-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.steno-app .preset-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.steno-app .preset-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.steno-app .preset-chip.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: #93c5fd;
+}
+
+.steno-app .field-group {
+  margin-bottom: 14px;
+}
+
+.steno-app .field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.steno-app .input,
+.steno-app .select,
+.steno-app .textarea {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 0.92rem;
+}
+
+.steno-app .input:focus,
+.steno-app .select:focus,
+.steno-app .textarea:focus {
+  outline: 2px solid rgba(29, 78, 216, 0.2);
+  border-color: var(--accent);
+}
+
+.steno-app .passage-textarea {
+  min-height: 360px;
+  resize: vertical;
+  line-height: 1.68;
+  font-size: 0.96rem;
+}
+
+.steno-app .symbol-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 7px 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.steno-app .symbol-toolbar-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+
+.steno-app .symbol-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+}
+
+.steno-app .symbol-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.steno-app .speech-flow-panel {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  padding: 12px;
+}
+
+.steno-app .speech-flow-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.steno-app .speech-flow-list {
+  max-height: 350px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.steno-app .speech-seg-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.steno-app .speech-seg-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+}
+
+.steno-app .speech-seg-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
+.steno-app .speech-seg-text {
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+
+.steno-app .pause-chip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--info-bg);
+  color: var(--info);
+  border: 1px solid var(--info-border);
+}
+
+.steno-app .pause-chip-explicit {
+  background: var(--half-bg);
+  color: var(--half);
+  border-color: var(--half-border);
+}
+
+.steno-app .metrics-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 640px) {
+  .steno-app .metrics-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.steno-app .metric-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.steno-app .metric-label {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.steno-app .metric-value {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.steno-app .segmented-control {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.steno-app .segmented-btn {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.steno-app .segmented-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.steno-app .segmented-btn-title {
+  display: block;
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+
+.steno-app .segmented-btn-sub {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.steno-app .wpm-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.steno-app .wpm-pill {
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+}
+
+.steno-app .wpm-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.steno-app .range-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.steno-app .range-row input[type='range'] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.steno-app .wpm-badge {
+  min-width: 78px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.86rem;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.steno-app .toggle-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.steno-app .toggle-row:last-child {
+  border-bottom: none;
+}
+
+.steno-app .toggle-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.steno-app .toggle-desc {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.steno-app .setup-cta-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* Dictation Stage */
+.steno-app .dictation-studio {
+  max-width: 820px;
+  margin: 0 auto;
+  background: var(--bg-dark);
+  color: #f8fafc;
+  border-radius: var(--radius-lg);
+  padding: 28px;
+  box-shadow: var(--shadow-md);
+}
+
+.steno-app .studio-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+
+.steno-app .live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: rgba(59, 130, 246, 0.2);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+
+.steno-app .live-badge.paused {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.steno-app .live-badge.done {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.steno-app .pulse-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #60a5fa;
+  animation: pulseGlow 1.3s ease-in-out infinite;
+}
+
+@keyframes pulseGlow {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.3);
+  }
+}
+
+.steno-app .wave-bars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  margin: 18px 0;
+}
+
+.steno-app .wave-bar {
+  width: 6px;
+  height: 16px;
+  border-radius: 999px;
+  background: #60a5fa;
+  transition: height 0.2s ease;
+}
+
+.steno-app .wave-bars.speaking .wave-bar {
+  animation: waveBounce 0.9s ease-in-out infinite;
+}
+
+.steno-app .wave-bars.speaking .wave-bar:nth-child(2) {
+  animation-delay: 0.12s;
+}
+.steno-app .wave-bars.speaking .wave-bar:nth-child(3) {
+  animation-delay: 0.24s;
+}
+.steno-app .wave-bars.speaking .wave-bar:nth-child(4) {
+  animation-delay: 0.36s;
+}
+.steno-app .wave-bars.speaking .wave-bar:nth-child(5) {
+  animation-delay: 0.48s;
+}
+.steno-app .wave-bars.speaking .wave-bar:nth-child(6) {
+  animation-delay: 0.2s;
+}
+.steno-app .wave-bars.speaking .wave-bar:nth-child(7) {
+  animation-delay: 0.32s;
+}
+
+@keyframes waveBounce {
+  0%,
+  100% {
+    height: 12px;
+    opacity: 0.6;
+  }
+  50% {
+    height: 40px;
+    opacity: 1;
+  }
+}
+
+.steno-app .studio-clock {
+  text-align: center;
+  font-size: 2.75rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  margin: 6px 0;
+}
+
+.steno-app .studio-subclock {
+  text-align: center;
+  color: #94a3b8;
+  font-size: 0.9rem;
+  margin-bottom: 18px;
+}
+
+.steno-app .progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+
+.steno-app .progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #3b82f6 0%, #34d399 100%);
+  transition: width 0.25s linear;
+}
+
+.steno-app .studio-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.steno-app .studio-stat-box {
+  background: var(--bg-dark-elevated);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  text-align: center;
+}
+
+.steno-app .studio-stat-label {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+
+.steno-app .studio-stat-val {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.steno-app .cue-box {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  margin-bottom: 20px;
+  text-align: center;
+  min-height: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.steno-app .studio-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* Transcription Stage */
+.steno-app .exam-bar {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.steno-app .timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  font-weight: 800;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+}
+
+.steno-app .timer-pill.warning {
+  background: var(--half-bg);
+  color: var(--half);
+  border-color: var(--half-border);
+}
+
+.steno-app .timer-pill.danger {
+  background: var(--full-bg);
+  color: var(--full);
+  border-color: var(--full-border);
+}
+
+.steno-app .exam-textarea {
+  width: 100%;
+  min-height: 460px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 20px;
+  line-height: 1.75;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: 'Segoe UI', Roboto, sans-serif;
+  resize: vertical;
+  box-shadow: var(--shadow-sm);
+}
+
+.steno-app .exam-textarea:focus {
+  outline: 2px solid rgba(29, 78, 216, 0.22);
+  border-color: var(--accent);
+}
+
+/* Evaluation Stage */
+.steno-app .verdict-banner {
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  border: 1px solid;
+}
+
+.steno-app .verdict-banner.pass {
+  background: var(--pass-bg);
+  border-color: var(--pass-border);
+}
+
+.steno-app .verdict-banner.fail {
+  background: var(--full-bg);
+  border-color: var(--full-border);
+}
+
+.steno-app .verdict-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.steno-app .verdict-banner.pass .verdict-tag {
+  background: #047857;
+  color: #fff;
+}
+
+.steno-app .verdict-banner.fail .verdict-tag {
+  background: #b91c1c;
+  color: #fff;
+}
+
+.steno-app .verdict-big-pct {
+  font-size: 2.3rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.steno-app .formula-box {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+
+.steno-app .summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+@media (max-width: 900px) {
+  .steno-app .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .steno-app .summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.steno-app .stat-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+}
+
+.steno-app .stat-card-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.steno-app .stat-card-num {
+  font-size: 1.75rem;
+  font-weight: 800;
+  margin: 4px 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.steno-app .stat-card-sub {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.steno-app .tabs-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+}
+
+.steno-app .tab-btn {
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 0.86rem;
+}
+
+.steno-app .tab-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Transcript Diff Rendering */
+.steno-app .diff-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+  font-size: 0.8rem;
+}
+
+.steno-app .legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.steno-app .legend-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.steno-app .diff-flow {
+  line-height: 2.15;
+  font-size: 1rem;
+  padding: 16px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.steno-app .tok {
+  display: inline;
+  padding: 2px 4px;
+  border-radius: 4px;
+  margin-right: 3px;
+  cursor: pointer;
+}
+
+.steno-app .tok-exact {
+  color: var(--text-primary);
+}
+
+.steno-app .tok-acceptable {
+  background: #e0f2fe;
+  color: #075985;
+  border-bottom: 2px dotted #0284c7;
+}
+
+.steno-app .tok-half {
+  background: var(--half-bg);
+  color: #92400e;
+  border-bottom: 2px solid #d97706;
+}
+
+.steno-app .tok-full {
+  background: var(--full-bg);
+  color: #991b1b;
+  border-bottom: 2px solid #dc2626;
+}
+
+.steno-app .tok-omission {
+  background: #fee2e2;
+  color: #991b1b;
+  text-decoration: line-through;
+  border: 1px dashed #ef4444;
+}
+
+.steno-app .tok-addition {
+  background: #ede9fe;
+  color: #5b21b6;
+  border: 1px dashed #7c3aed;
+}
+
+.steno-app .tok-selected {
+  outline: 2px solid var(--accent);
+}
+
+.steno-app .inspector-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  font-size: 0.88rem;
+}
+
+.steno-app .side-by-side-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 780px) {
+  .steno-app .side-by-side-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Tables */
+.steno-app .data-table-wrap {
+  overflow-x: auto;
+}
+
+.steno-app .data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.steno-app .data-table th,
+.steno-app .data-table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.steno-app .data-table th {
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+}
+
+.steno-app .badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.steno-app .badge-full {
+  background: var(--full-bg);
+  color: var(--full);
+  border: 1px solid var(--full-border);
+}
+
+.steno-app .badge-half {
+  background: var(--half-bg);
+  color: var(--half);
+  border: 1px solid var(--half-border);
+}
+
+.steno-app .badge-pass {
+  background: var(--pass-bg);
+  color: var(--pass);
+  border: 1px solid var(--pass-border);
+}
+
+.steno-app .badge-info {
+  background: var(--info-bg);
+  color: var(--info);
+  border: 1px solid var(--info-border);
+}
+
+/* Modals */
+.steno-app .modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 100;
+}
+
+.steno-app .modal-card {
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  max-width: 760px;
+  width: 100%;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+}
+
+.steno-app .modal-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.steno-app .modal-body {
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.steno-app .modal-footer {
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+@media print {
+  .steno-app .top-header,
+.steno-app .no-print {
+    display: none !important;
+  }
+  body.steno-surface, .steno-app {    background: #fff;
+}
+  .steno-app .card,
+.steno-app .stat-card {
+    box-shadow: none;
+  }
+}
+
+
+/* Reset UnMocked global index.css overrides inside Layer 3 (.steno-app) */
+.steno-app h1,
+.steno-app h2,
+.steno-app h3,
+.steno-app h4,
+.steno-app h5,
+.steno-app h6 {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: -0.01em;
+}
+
+.steno-app .btn {
+  border-radius: var(--radius-sm);
+  padding: 9px 15px;
+  font-weight: 600;
+  font-size: 0.88rem;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+.steno-app .btn-primary {
+  background-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  box-shadow: none;
+}
+
+.steno-app .btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+  background: var(--accent-hover);
+  transform: none;
+  box-shadow: none;
+}
+
+.steno-app .btn-sm {
+  padding: 6px 11px;
+  font-size: 0.8rem;
+}
+
+.steno-app .btn-lg {
+  padding: 12px 22px;
+  font-size: 0.96rem;
+}
+
+.steno-app .steno-back-link {
+  text-decoration: none;
+  gap: 5px;
+}
+
+/* Deep Sage Theme Support (Synced with UnMocked Navbar data-theme='deepsage') */
+[data-theme='deepsage'] body.steno-surface,
+[data-theme='deepsage'] .steno-app {
+  --bg-page: #121814;
+  --bg-card: #1a221d;
+  --bg-subtle: #232d26;
+  --bg-dark: #0d130f;
+  --bg-dark-elevated: #17201a;
+
+  --text-primary: #f7f5ee;
+  --text-secondary: #a8bcad;
+  --text-muted: #7e9484;
+
+  --border: #2c3930;
+  --border-strong: #394a3e;
+
+  --accent: #6fa079;
+  --accent-hover: #83b38c;
+  --accent-soft: rgba(111, 160, 121, 0.14);
+
+  --pass: #4ea876;
+  --pass-bg: rgba(78, 168, 118, 0.14);
+  --pass-border: rgba(78, 168, 118, 0.34);
+
+  --half: #e0a343;
+  --half-bg: rgba(224, 163, 67, 0.14);
+  --half-border: rgba(224, 163, 67, 0.34);
+
+  --full: #f87171;
+  --full-bg: rgba(248, 113, 113, 0.14);
+  --full-border: rgba(248, 113, 113, 0.34);
+
+  --info: #60a5fa;
+  --info-bg: rgba(96, 165, 250, 0.14);
+  --info-border: rgba(96, 165, 250, 0.34);
+
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+[data-theme='deepsage'] .steno-app .brand-badge {
+  background: linear-gradient(135deg, #232d26 0%, #6fa079 100%);
+  color: #f7f5ee;
+}
+
+[data-theme='deepsage'] .steno-app .step-num {
+  background: rgba(247, 245, 238, 0.12);
+}
+
+[data-theme='deepsage'] .steno-app .step-pill.completed .step-num {
+  background: rgba(78, 168, 118, 0.22);
+}
+
+[data-theme='deepsage'] .steno-app .preset-chip.active {
+  border-color: rgba(111, 160, 121, 0.55);
+}
+
+[data-theme='deepsage'] .steno-app .formula-box {
+  background: rgba(26, 34, 29, 0.85);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+[data-theme='deepsage'] .steno-app .tok-acceptable {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border-bottom-color: #38bdf8;
+}
+
+[data-theme='deepsage'] .steno-app .tok-half {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border-bottom-color: #f59e0b;
+}
+
+[data-theme='deepsage'] .steno-app .tok-full {
+  background: rgba(248, 113, 113, 0.18);
+  color: #fca5a5;
+  border-bottom-color: #f87171;
+}
+
+[data-theme='deepsage'] .steno-app .tok-omission {
+  background: rgba(248, 113, 113, 0.18);
+  color: #fca5a5;
+  border-color: #f87171;
+}
+
+[data-theme='deepsage'] .steno-app .tok-addition {
+  background: rgba(167, 139, 250, 0.18);
+  color: #ddd6fe;
+  border-color: #a78bfa;
+}
+
+[data-theme='deepsage'] .steno-app .verdict-banner.pass .verdict-tag {
+  background: #2f7d53;
+}
+
+[data-theme='deepsage'] .steno-app .verdict-banner.fail .verdict-tag {
+  background: #c53030;
+}
+
+[data-theme='deepsage'] .steno-app .modal-backdrop {
+  background: rgba(6, 10, 8, 0.72);
+}
+
+[data-theme='deepsage'] .steno-app .data-table th {
+  color: var(--text-secondary);
+}
+
+/* Stage 1 AI Passage Prompt Flow Styles */
+.steno-app .steno-subflow-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.steno-app .steno-subflow-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  transition: all 0.15s ease;
+}
+
+.steno-app .steno-subflow-tab.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+.steno-app .steno-subflow-num {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.steno-app .steno-subflow-tab.active .steno-subflow-num {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.steno-app .steno-subflow-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--pass-bg);
+  color: var(--pass);
+  border: 1px solid var(--pass-border);
+}
+
+.steno-app .steno-subflow-tab.active .steno-subflow-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.steno-app .steno-subflow-hint {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+@media (max-width: 980px) {
+  .steno-app .steno-subflow-hint {
+    display: none;
+  }
+}
+
+.steno-app .steno-summary-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.steno-app .steno-summary-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.steno-app .steno-summary-row strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.steno-app .steno-prompt-pre {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.81rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+[data-theme='deepsage'] .steno-app .input:focus,
+[data-theme='deepsage'] .steno-app .select:focus,
+[data-theme='deepsage'] .steno-app .textarea:focus {
+  outline: 2px solid rgba(111, 160, 121, 0.28);
+}
+
+[data-theme='deepsage'] .steno-app .steno-subflow-num {
+  background: rgba(247, 245, 238, 0.14);
+}

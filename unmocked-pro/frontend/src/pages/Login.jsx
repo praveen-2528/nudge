@@ -1,21 +1,26 @@
 import { useState, useEffect } from 'react';
 import { ArrowRight, Lock, Mail } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import useAuthStore from '../store/useAuthStore';
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user: authUser, setUser, logout } = useAuthStore();
+  const fromPath =
+    typeof location.state?.from === 'string' && location.state.from.startsWith('/')
+      ? location.state.from
+      : null;
 
   useEffect(() => {
     try {
       if (authUser && authUser.email && !authUser.requiresPasswordReset) {
-        navigate(authUser.is_admin ? '/admin' : '/home');
+        navigate(fromPath || (authUser.is_admin ? '/admin' : '/home'));
       }
     } catch (e) {
       logout();
     }
-  }, [authUser, navigate, logout]);
+  }, [authUser, navigate, logout, fromPath]);
 
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
@@ -50,7 +55,9 @@ export default function Login() {
           body: JSON.stringify(formData),
         }).catch(() => {});
         setUser(data.user);
-        if (data.user.is_admin) {
+        if (fromPath) {
+          navigate(fromPath);
+        } else if (data.user.is_admin) {
           navigate('/admin');
         } else {
           navigate('/home');

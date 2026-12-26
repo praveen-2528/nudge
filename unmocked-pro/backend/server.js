@@ -23,6 +23,7 @@ const webpush = require('web-push');
 const multer = require('multer');
 const cron = require('node-cron');
 const { registerNudgeRoutes } = require('./nudgeRoutes');
+const { registerStenoRoutes } = require('./stenoRoutes');
 const { syncDailyEmailsOnce } = require('./dailyMailCore');
 const { resolveConfiguredSheetUrl, syncGoogleSheetOnce } = require('./googleSheetSync');
 
@@ -2043,6 +2044,14 @@ registerNudgeRoutes(app, {
   verifySessionToken,
   parseCookies,
   attachSessionCookie,
+  SESSION_COOKIE_NAME,
+});
+
+// --- SSC Steno Layer 3 API Routes (/api/steno/* & /api/tts/*) ---
+registerStenoRoutes(app, server, {
+  db,
+  verifySessionToken,
+  parseCookies,
   SESSION_COOKIE_NAME,
 });
 

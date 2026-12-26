@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { Home, Trophy, User, Settings, ArrowLeft, Sun, Moon, BookOpen, Zap } from 'lucide-react';
+import { Home, Trophy, User, Settings, ArrowLeft, Sun, Moon, BookOpen, Zap, Mic } from 'lucide-react';
 import useAuthStore from '../store/useAuthStore';
 
 export default function Navbar() {
@@ -190,6 +190,15 @@ export default function Navbar() {
             {isDark ? <Sun size={15} /> : <Moon size={15} />}
           </button>
 
+          <button
+            onClick={() => navigate('/steno')}
+            className="btn btn-glass"
+            style={{ padding: '6px 10px', fontSize: '0.78rem', borderRadius: '10px', whiteSpace: 'nowrap', flexShrink: 0 }}
+            title="SSC Steno Skill Studio (Dictation & Evaluation)"
+          >
+            <Mic size={14} style={{ color: 'var(--sage)', flexShrink: 0 }} />
+            <span>Steno</span>
+          </button>
           <button
             onClick={() => navigate('/chess')}
             className="btn btn-glass"
