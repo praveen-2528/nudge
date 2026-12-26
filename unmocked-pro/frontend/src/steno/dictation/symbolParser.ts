@@ -4,10 +4,30 @@ import { normalizeInputText } from '../engine/tokenizer'
 export type SymbolPauseType = 'breath' | 'clause' | 'sentence' | 'paragraph'
 
 export const SYMBOL_PAUSE_DEFAULTS_MS: Record<SymbolPauseType, number> = {
-  breath: 250, // |
-  clause: 500, // ||
-  sentence: 900, // |||
-  paragraph: 1500, // ¶
+  breath: 250, // | baseline @ 100 WPM
+  clause: 500, // || baseline @ 100 WPM
+  sentence: 900, // ||| baseline @ 100 WPM
+  paragraph: 1500, // ¶ baseline @ 100 WPM
+}
+
+/**
+ * Scales default gap timings dynamically by target dictation WPM so slower WPMs
+ * lengthen inter-phrase breathing pauses cleanly rather than dragging spoken syllables.
+ */
+export function getSymbolPauseDefaultsMs(
+  wpm: number,
+): Record<SymbolPauseType, number> {
+  const safeWpm = Math.max(40, Math.min(160, Number.isFinite(wpm) ? wpm : 80))
+  const factor =
+    safeWpm >= 100
+      ? Math.max(0.75, 100 / safeWpm)
+      : Math.min(4.0, 1 + ((100 - safeWpm) / 20) * 1.15)
+  return {
+    breath: Math.round(SYMBOL_PAUSE_DEFAULTS_MS.breath * factor),
+    clause: Math.round(SYMBOL_PAUSE_DEFAULTS_MS.clause * factor),
+    sentence: Math.round(SYMBOL_PAUSE_DEFAULTS_MS.sentence * factor),
+    paragraph: Math.round(SYMBOL_PAUSE_DEFAULTS_MS.paragraph * factor),
+  }
 }
 
 export const SUPPORTED_WPM_PRESETS = [60, 70, 80, 90, 100, 110] as const
@@ -174,10 +194,15 @@ function isSentenceEndWord(token: string): boolean {
 /**
  * Automatically inserts human dictation symbols (`|`, `||`, `|||`, `¶`) into a plain
  * pasted paragraph while never breaking closely linked words (e.g. "the | Minister").
+ * Lower WPM targets insert slightly more frequent short phrase gaps (`|`) so speech remains natural.
  */
-export function autoAnnotateWithSymbols(rawText: string): string {
+export function autoAnnotateWithSymbols(rawText: string, wpm = 80): string {
   const clean = stripDictationMarkup(rawText)
   if (!clean) return ''
+
+  const safeWpm = Math.max(40, Math.min(160, Number.isFinite(wpm) ? wpm : 80))
+  const idealBreakWords = safeWpm <= 70 ? 4 : safeWpm <= 85 ? 5 : 6
+  const hardBreakWords = safeWpm <= 70 ? 5 : safeWpm <= 85 ? 6 : 8
 
   const paragraphs = clean.split(/\n{2,}/).filter(Boolean)
   const annotatedParagraphs: string[] = []
@@ -240,10 +265,10 @@ export function autoAnnotateWithSymbols(rawText: string): string {
       if (hasCommaPause && (wordsSinceBreak >= 2 || /^(sir|madam|speaker|chairman),$/i.test(w)) && canBreakAfterWord) {
         out.push('|')
         wordsSinceBreak = 0
-      } else if (wordsSinceBreak >= 6 && canBreakAfterWord) {
+      } else if (wordsSinceBreak >= idealBreakWords && canBreakAfterWord) {
         out.push('|')
         wordsSinceBreak = 0
-      } else if (wordsSinceBreak >= 8 && !NO_BREAK_AFTER_WORDS.has(wClean)) {
+      } else if (wordsSinceBreak >= hardBreakWords && !NO_BREAK_AFTER_WORDS.has(wClean)) {
         out.push('|')
         wordsSinceBreak = 0
       }
@@ -314,6 +339,9 @@ export function parseSymbolPassage(
     pronunciations: 0,
   }
 
+  const safeWpm = Math.max(40, Math.min(160, Number.isFinite(wpm) ? wpm : 80))
+  const pauseDefaults = getSymbolPauseDefaultsMs(safeWpm)
+
   const rawItems: RawParsedItem[] = []
   let lastIndex = 0
   TOKEN_SCAN_RE.lastIndex = 0
@@ -356,7 +384,7 @@ export function parseSymbolPassage(
         kind: 'pause',
         symbol: full as '|' | '||' | '|||' | '¶',
         symbolType,
-        defaultMs: SYMBOL_PAUSE_DEFAULTS_MS[symbolType],
+        defaultMs: pauseDefaults[symbolType],
       })
     } else if (full.startsWith('{') && full.endsWith('}')) {
       const eqIdx = full.indexOf('=')
@@ -461,7 +489,6 @@ export function parseSymbolPassage(
     groupedBlocks.push({ items: curBlockItems, wordCount: curBlockWords })
   }
 
-  const safeWpm = Math.max(40, Math.min(160, wpm))
   let totalWords = 0
   let totalDefaultPausesMs = 0
   let totalJitteredPausesMs = 0
@@ -557,7 +584,7 @@ export function buildBlockSsml(
 ): string {
   const xmlLang = language === 'hi' ? 'hi-IN' : 'en-IN'
   const baseRateStr = voiceRate.toFixed(3)
-  const slowRateStr = Math.max(0.5, voiceRate * 0.9).toFixed(3)
+  const slowRateStr = Math.max(0.84, voiceRate * 0.92).toFixed(3)
 
   const fragments: string[] = []
   let insideNormalProsody = false

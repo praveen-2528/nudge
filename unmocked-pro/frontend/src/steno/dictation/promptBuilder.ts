@@ -1,5 +1,6 @@
 import { GRADE_SPECS } from '../engine/sscConstants'
 import type { CandidateCategory, ExamGrade, ExamLanguage } from '../engine/types'
+import { getSymbolPauseDefaultsMs } from './symbolParser'
 
 export type PassageTopicPresetId =
   | 'parliamentary'
@@ -121,20 +122,28 @@ export function buildStenoPassagePrompt(params: StenoPromptParams): string {
   const minWords = Math.max(40, params.targetWords - Math.max(15, Math.round(params.targetWords * 0.04)))
   const maxWords = params.targetWords + Math.max(15, Math.round(params.targetWords * 0.04))
   const approxParagraphs = Math.max(2, Math.min(8, Math.round(params.targetWords / 140)))
+  const pauseMs = getSymbolPauseDefaultsMs(params.wpm)
+  const phraseGapRule =
+    params.wpm <= 75
+      ? `Every 3–5 words (frequent short phrase gaps so slow ${params.wpm} WPM comes from steady pauses while spoken words stay crisp and natural)`
+      : params.wpm <= 90
+        ? `Every 4–6 words at natural short phrase boundaries`
+        : `Every 5–8 words at natural phrase boundaries so brisk delivery flows cleanly`
 
   const symbolInstructions = params.includeBreakSymbols
     ? [
-        `DICTATION BREAK SYMBOLS (MANDATORY FOR VOICE ENGINE):`,
-        `- Annotate the passage inline using ONLY these pause/prosody markers so the TTS dictator paces every breath and clause accurately:`,
-        `  1) \`|\`  -> Short breath pause every 4–8 words at natural phrase boundaries (NEVER put \`|\` right after articles/prepositions/auxiliaries like "the |", "of |", "to |", "in |", "is |").`,
-        `  2) \`||\` -> Clause break right before subordinate conjunctions/transitions such as "which", "but", "because", "however", "whereas", "therefore".`,
-        `  3) \`|||\` -> Full sentence end pause right after a sentence-ending full stop (.) or question mark (?).`,
-        `  4) \`¶\`  -> Start every new paragraph (after the first) with \`¶ \` on a new double-newline block.`,
-        `  5) Optional \`~word~\` for rare/difficult proper nouns or complex figures that should be dictated 10% slower.`,
+        `DICTATION BREAK SYMBOLS & WORD-GROUP GAPS (MANDATORY FOR VOICE ENGINE):`,
+        `- Our voice dictator speaks every phrase at a crisp, natural human rate and hits ${params.wpm} WPM by pausing at your markers (${pauseMs.breath}ms for \`|\`, ${pauseMs.clause}ms for \`||\`, ${pauseMs.sentence}ms for \`|||\`, ${pauseMs.paragraph}ms for \`¶\`).`,
+        `- Use \`|\` as small breathing gaps between short word groups rather than writing long unbroken stretches:`,
+        `  1) \`|\`  -> Short phrase-group gap (${pauseMs.breath}ms): ${phraseGapRule}. NEVER split articles/prepositions/auxiliaries from the word they introduce (never "the |", "of |", "to |", "in |", "is |").`,
+        `  2) \`||\` -> Clause break (${pauseMs.clause}ms): right before subordinate conjunctions/transitions such as "which", "but", "because", "however", "whereas", "therefore".`,
+        `  3) \`|||\` -> Full sentence end pause (${pauseMs.sentence}ms): right after a sentence-ending full stop (.) or question mark (?).`,
+        `  4) \`¶\`  -> Start every new paragraph (after the first) with \`¶ \` on a new double-newline block (${pauseMs.paragraph}ms).`,
+        `  5) Optional \`~word~\` for rare/difficult proper nouns or complex figures that should be spoken slightly slower.`,
         params.language === 'en'
           ? `  6) Optional \`{Rs.=rupees}\` pronunciation aliases when shorthand evaluates written abbreviations ("Rs.", "Dr.") while speaking the expanded form.`
           : `  6) Keep Devanagari numerals or Hindi words crisp without English annotations.`,
-        `  Example style: "Honourable Speaker Sir, | I rise to place before this House | the annual report on rural connectivity, || which demonstrates steady progress across districts. |||\\n\\n¶ In the second quarter, | allocations of {Rs.=rupees} 500 crore | were disbursed without delay. |||"`,
+        `  Example style: "Honourable Speaker Sir, | I rise to place | before this House | the annual report | on rural connectivity, || which demonstrates steady progress | across all districts. |||\\n\\n¶ In the second quarter, | allocations of {Rs.=rupees} 500 crore | were disbursed cleanly | without any delay. |||"`,
       ].join('\n')
     : [
         `TEXT FORMATTING:`,

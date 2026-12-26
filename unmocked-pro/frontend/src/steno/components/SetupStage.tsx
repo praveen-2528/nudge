@@ -34,6 +34,7 @@ import type {
 } from '../dictation/speechEngine'
 import {
   autoAnnotateWithSymbols,
+  getSymbolPauseDefaultsMs,
   parseSymbolPassage,
   stripDictationMarkup,
   SUPPORTED_WPM_PRESETS,
@@ -94,35 +95,6 @@ interface SetupStageProps {
   onSkipToTranscription: () => void
 }
 
-const SYMBOL_BUTTONS: { label: string; insert: string; hint: string }[] = [
-  { label: '| (250ms)', insert: ' | ', hint: 'Short breath every 4–8 words' },
-  {
-    label: '|| (500ms)',
-    insert: ' || ',
-    hint: 'Clause break before which, but, because',
-  },
-  {
-    label: '||| (900ms)',
-    insert: ' ||| ',
-    hint: 'Sentence end after full stop or ?',
-  },
-  {
-    label: '¶ (1500ms)',
-    insert: '\n\n¶ ',
-    hint: 'New paragraph pause',
-  },
-  {
-    label: '~word~ (90%)',
-    insert: '~word~',
-    hint: 'Slow word at 90% speed (names, figures, hard words)',
-  },
-  {
-    label: '{Rs.=rupees}',
-    insert: '{Rs.=rupees}',
-    hint: 'Pronunciation alias: speaks right side, grades left side',
-  },
-]
-
 const DICTATION_MINUTE_PRESETS = [2, 3, 5, 7, 10]
 const WORD_COUNT_PRESETS = [200, 400, 600, 800, 1000]
 
@@ -145,6 +117,47 @@ export function SetupStage({
   const [copiedPrompt, setCopiedPrompt] = useState(false)
   const [clipboardFeedback, setClipboardFeedback] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+
+  const pauseDefaults = useMemo(
+    () => getSymbolPauseDefaultsMs(config.wpm),
+    [config.wpm],
+  )
+
+  const symbolButtons = useMemo(
+    () => [
+      {
+        label: `| (${pauseDefaults.breath}ms)`,
+        insert: ' | ',
+        hint: `Short phrase gap @ ${config.wpm} WPM (${pauseDefaults.breath}ms)`,
+      },
+      {
+        label: `|| (${pauseDefaults.clause}ms)`,
+        insert: ' || ',
+        hint: `Clause break @ ${config.wpm} WPM (${pauseDefaults.clause}ms)`,
+      },
+      {
+        label: `||| (${pauseDefaults.sentence}ms)`,
+        insert: ' ||| ',
+        hint: `Sentence end @ ${config.wpm} WPM (${pauseDefaults.sentence}ms)`,
+      },
+      {
+        label: `¶ (${pauseDefaults.paragraph}ms)`,
+        insert: '\n\n¶ ',
+        hint: `New paragraph @ ${config.wpm} WPM (${pauseDefaults.paragraph}ms)`,
+      },
+      {
+        label: '~word~ (92%)',
+        insert: '~word~',
+        hint: 'Slow word slightly for names, figures & tough outlines',
+      },
+      {
+        label: '{Rs.=rupees}',
+        insert: '{Rs.=rupees}',
+        hint: 'Pronunciation alias: speaks right side, grades left side',
+      },
+    ],
+    [pauseDefaults, config.wpm],
+  )
 
   const parsedPlan = useMemo(
     () => parseSymbolPassage(config.masterText, config.wpm, () => 0.5),
@@ -286,7 +299,7 @@ export function SetupStage({
       passage &&
       config.includeBreakSymbols &&
       !/[|¶]/.test(passage)
-        ? autoAnnotateWithSymbols(passage)
+        ? autoAnnotateWithSymbols(passage, config.wpm)
         : passage
     const patch: Partial<TestConfig> = { masterText: finalPassage }
     if (title) {
@@ -764,11 +777,10 @@ export function SetupStage({
               <div className="toggle-row">
                 <div>
                   <div className="toggle-title">
-                    Include Breath &amp; Clause Symbols in AI Prompt
+                    Include Small Word-Group Gaps (<code>|</code>, <code>||</code>, <code>|||</code>, <code>¶</code>) in AI Prompt
                   </div>
                   <div className="toggle-desc">
-                    Instructs AI to embed <code>|</code>, <code>||</code>, <code>|||</code>,{' '}
-                    <code>¶</code> for realistic pacing right on paste
+                    Keeps voice crisp at all WPMs by spacing gaps (<code>{pauseDefaults.breath}ms</code> per <code>|</code> @ {config.wpm} WPM) instead of dragging words
                   </div>
                 </div>
                 <input
@@ -1231,8 +1243,10 @@ export function SetupStage({
                       className="symbol-toolbar"
                       aria-label="Dictation symbol controls"
                     >
-                      <span className="symbol-toolbar-label">Symbols:</span>
-                      {SYMBOL_BUTTONS.map((item) => (
+                      <span className="symbol-toolbar-label">
+                        Gaps ({config.wpm} WPM):
+                      </span>
+                      {symbolButtons.map((item) => (
                         <button
                           key={item.label}
                           type="button"
@@ -1252,10 +1266,13 @@ export function SetupStage({
                           borderColor: 'var(--border-strong)',
                           color: 'var(--accent)',
                         }}
-                        title="Automatically insert |, ||, |||, ¶ without breaking linked words"
+                        title={`Automatically insert | (${pauseDefaults.breath}ms), || (${pauseDefaults.clause}ms), |||, ¶ tuned for ${config.wpm} WPM`}
                         onClick={() =>
                           onChange({
-                            masterText: autoAnnotateWithSymbols(config.masterText),
+                            masterText: autoAnnotateWithSymbols(
+                              config.masterText,
+                              config.wpm,
+                            ),
                           })
                         }
                       >
@@ -1310,7 +1327,10 @@ export function SetupStage({
                           className="btn btn-secondary btn-sm"
                           onClick={() =>
                             onChange({
-                              masterText: autoAnnotateWithSymbols(config.masterText),
+                              masterText: autoAnnotateWithSymbols(
+                                config.masterText,
+                                config.wpm,
+                              ),
                             })
                           }
                         >

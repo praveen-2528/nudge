@@ -110,10 +110,85 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
 
+const MIN_NATURAL_VOICE_RATE = 0.90;
+const MAX_NATURAL_VOICE_RATE = 2.15;
+const MIN_PAUSE_SCALE = 0.60;
+const MAX_PAUSE_SCALE = 2.80;
+
+/**
+ * When a block has no explicit pause markers at slower WPM, split plain text chunks
+ * every ~4 words at safe boundaries so WinRT inserts small breathing gaps instead of slowing speech.
+ */
+function buildFallbackPacedBlock(block, targetTimeMs, speechTimeMs) {
+  const gapBudget = Math.max(400, targetTimeMs - speechTimeMs);
+  const items = [];
+  const rawItems = Array.isArray(block?.items) ? block.items : [];
+  for (const item of rawItems) {
+    if (!item || item.kind !== 'text') {
+      if (item) items.push(item);
+      continue;
+    }
+    const words = String(item.speakText || '').trim().split(/\s+/).filter(Boolean);
+    if (item.isSlow || words.length <= 5) {
+      items.push(item);
+      continue;
+    }
+    for (let i = 0; i < words.length; i += 4) {
+      const slice = words.slice(i, i + 4);
+      items.push({
+        kind: 'text',
+        speakText: slice.join(' '),
+        evalText: slice.join(' '),
+        isSlow: false,
+        wordCount: slice.length,
+      });
+      if (i + 4 < words.length) {
+        items.push({
+          kind: 'pause',
+          symbol: '|',
+          symbolType: 'breath',
+          label: 'Auto gap',
+          defaultMs: 400,
+          jitteredMs: 400,
+        });
+      }
+    }
+  }
+  const pauseCount = items.filter((it) => it.kind === 'pause').length;
+  if (pauseCount === 0) {
+    items.push({
+      kind: 'pause',
+      symbol: '|||',
+      symbolType: 'sentence',
+      label: 'End gap',
+      defaultMs: gapBudget,
+      jitteredMs: gapBudget,
+    });
+  } else {
+    const perGap = Math.max(180, Math.round(gapBudget / pauseCount));
+    for (const it of items) {
+      if (it.kind === 'pause') {
+        it.defaultMs = perGap;
+        it.jitteredMs = perGap;
+      }
+    }
+  }
+  const totalPauses = items.reduce(
+    (sum, it) => (it.kind === 'pause' ? sum + Number(it.jitteredMs || 0) : sum),
+    0
+  );
+  return {
+    ...block,
+    items,
+    totalDefaultPausesMs: totalPauses,
+    totalJitteredPausesMs: totalPauses,
+  };
+}
+
 function buildBlockSsml(block, voiceRate, pauseScale, language, includeBreaks) {
   const xmlLang = language === 'hi' ? 'hi-IN' : 'en-IN';
   const baseRateStr = Number(voiceRate).toFixed(3);
-  const slowRateStr = Math.max(0.5, Number(voiceRate) * 0.9).toFixed(3);
+  const slowRateStr = Math.max(0.84, Number(voiceRate) * 0.92).toFixed(3);
 
   const fragments = [];
   let insideNormalProsody = false;
@@ -492,14 +567,18 @@ function registerStenoRoutes(app, server, deps) {
       const lang = language === 'hi' ? 'hi' : 'en';
 
       const targetTimeMs = Math.max(500, Math.round((safeWordCount * 60000) / safeWpm));
-      const totalPausesMs = Math.max(0, Number(block.totalJitteredPausesMs) || 0);
+      let workingBlock = block;
+      let totalPausesMs = Math.max(0, Number(workingBlock.totalJitteredPausesMs) || 0);
 
-      const estSpeechMs = Math.max(targetTimeMs * 0.45, targetTimeMs - totalPausesMs);
+      // Anchor voice at a natural speaking cadence (>= 0.90) so low WPMs widen pauses instead of vibrating
+      const estSpeechMs = Math.max(targetTimeMs * 0.40, targetTimeMs - totalPausesMs);
       const estSpeechWpm = (safeWordCount * 60000) / estSpeechMs;
       let voiceRate = clamp(
-        typeof initialRate === 'number' && Number.isFinite(initialRate) ? initialRate : estSpeechWpm / 140,
-        0.6,
-        2.0
+        typeof initialRate === 'number' && Number.isFinite(initialRate)
+          ? initialRate
+          : estSpeechWpm / 140,
+        MIN_NATURAL_VOICE_RATE,
+        MAX_NATURAL_VOICE_RATE
       );
 
       let speechTimeMs = estSpeechMs;
@@ -508,7 +587,7 @@ function registerStenoRoutes(app, server, deps) {
 
       for (let attempt = 0; attempt < 5; attempt++) {
         iterations = attempt + 1;
-        const speechOnlySsml = buildBlockSsml(block, voiceRate, 1.0, lang, false);
+        const speechOnlySsml = buildBlockSsml(workingBlock, voiceRate, 1.0, lang, false);
         const measured = await worker.send({
           op: 'synth',
           ssml: speechOnlySsml,
@@ -517,27 +596,54 @@ function registerStenoRoutes(app, server, deps) {
         });
         speechTimeMs = Math.max(200, measured.durationMs ?? estSpeechMs);
 
+        // If an un-annotated block finishes faster than target at natural speed, inject small word-group gaps
         if (totalPausesMs === 0) {
+          if (speechTimeMs < targetTimeMs - 350 && voiceRate <= MIN_NATURAL_VOICE_RATE + 0.04) {
+            workingBlock = buildFallbackPacedBlock(workingBlock, targetTimeMs, speechTimeMs);
+            totalPausesMs = workingBlock.totalJitteredPausesMs;
+            pauseScale = 1.0;
+            break;
+          }
           const ratio = speechTimeMs / targetTimeMs;
           if (ratio >= 0.94 && ratio <= 1.06) break;
-          voiceRate = clamp(voiceRate * ratio, 0.55, 2.2);
+          voiceRate = clamp(
+            voiceRate * ratio,
+            MIN_NATURAL_VOICE_RATE,
+            MAX_NATURAL_VOICE_RATE
+          );
           continue;
         }
 
         pauseScale = (targetTimeMs - speechTimeMs) / totalPausesMs;
-        if (pauseScale >= 0.7 && pauseScale <= 1.5) {
+        if (pauseScale >= MIN_PAUSE_SCALE && pauseScale <= MAX_PAUSE_SCALE) {
+          break;
+        }
+
+        // If hitting lower voice rate floor at slow WPM, keep speech natural and let pause gaps absorb remainder
+        if (pauseScale > MAX_PAUSE_SCALE && voiceRate <= MIN_NATURAL_VOICE_RATE + 0.02) {
           break;
         }
 
         const idealSpeechMs = Math.max(targetTimeMs * 0.35, targetTimeMs - totalPausesMs);
-        const nextRate = clamp(voiceRate * (speechTimeMs / idealSpeechMs), 0.55, 2.2);
+        const nextRate = clamp(
+          voiceRate * (speechTimeMs / idealSpeechMs),
+          MIN_NATURAL_VOICE_RATE,
+          MAX_NATURAL_VOICE_RATE
+        );
         if (Math.abs(nextRate - voiceRate) < 0.015) break;
         voiceRate = nextRate;
       }
 
-      const clampedPauseScale = totalPausesMs > 0 ? clamp(pauseScale, 0.7, 1.5) : 1.0;
+      const clampedPauseScale =
+        totalPausesMs > 0
+          ? clamp(
+              pauseScale,
+              MIN_PAUSE_SCALE,
+              voiceRate <= MIN_NATURAL_VOICE_RATE + 0.02 ? 4.2 : MAX_PAUSE_SCALE
+            )
+          : 1.0;
       let breakScale = clampedPauseScale;
-      let finalSsml = buildBlockSsml(block, voiceRate, breakScale, lang, true);
+      let finalSsml = buildBlockSsml(workingBlock, voiceRate, breakScale, lang, true);
       let finalAudio = await worker.send({
         op: 'synth',
         ssml: finalSsml,
@@ -550,10 +656,10 @@ function registerStenoRoutes(app, server, deps) {
         const observedPauseSpan = Math.max(200, finalDurationMs - speechTimeMs);
         const desiredPauseSpan = Math.max(150, targetTimeMs - speechTimeMs);
         const overheadRatio = desiredPauseSpan / observedPauseSpan;
-        const trimmedBreakScale = clamp(breakScale * overheadRatio, 0.45, 1.65);
+        const trimmedBreakScale = clamp(breakScale * overheadRatio, 0.45, 4.5);
         if (Math.abs(trimmedBreakScale - breakScale) >= 0.03) {
           breakScale = trimmedBreakScale;
-          finalSsml = buildBlockSsml(block, voiceRate, breakScale, lang, true);
+          finalSsml = buildBlockSsml(workingBlock, voiceRate, breakScale, lang, true);
           finalAudio = await worker.send({
             op: 'synth',
             ssml: finalSsml,

@@ -299,7 +299,7 @@ export class WpmDictationController {
     this.browserPauseCarryScale = 1.0
     this.lastCalibration = null
     this.activeBreakLabel = ''
-    this.currentRate = clamp(plan.estimatedVoiceWpm / 140, 0.75, 1.55)
+    this.currentRate = clamp(plan.estimatedVoiceWpm / 140, 0.90, 1.65)
     this.runToken += 1
     const token = this.runToken
 
@@ -406,7 +406,7 @@ export class WpmDictationController {
             wpm: config.wpm,
             language: config.language,
             voiceName: config.ssmlVoiceName,
-            initialRate: clamp(plan.estimatedVoiceWpm / 140, 0.7, 1.8),
+            initialRate: clamp(plan.estimatedVoiceWpm / 140, 0.90, 1.8),
           }),
         })
         if (!res.ok) return
@@ -434,7 +434,7 @@ export class WpmDictationController {
     } else {
       utt.lang = config.language === 'hi' ? 'hi-IN' : 'en-IN'
     }
-    utt.rate = clamp(plan.estimatedVoiceWpm / 140, 0.75, 1.6)
+    utt.rate = clamp(plan.estimatedVoiceWpm / 140, 0.90, 1.6)
     utt.pitch = config.pitch ?? 1.0
     window.speechSynthesis.speak(utt)
   }
@@ -479,15 +479,32 @@ export class WpmDictationController {
 
     if (!isSpeechSynthesisSupported()) return
     window.speechSynthesis.cancel()
-    const utt = new SpeechSynthesisUtterance(block.cleanText)
-    const voice = this.findBrowserVoice(config.browserVoiceURI, config.language)
-    if (voice) {
-      utt.voice = voice
-      utt.lang = voice.lang
+    this.runToken += 1
+    const token = this.runToken
+    const speechMsEst = Math.max(
+      1200,
+      block.targetTimeMs - block.totalDefaultPausesMs,
+    )
+    const blockVoiceWpm =
+      block.wordCount > 0 ? (block.wordCount * 60_000) / speechMsEst : 120
+    const blockRate = clamp(blockVoiceWpm / 140, 0.90, 1.65)
+
+    const items = block.items
+    let idx = 0
+    const playNext = () => {
+      if (this.runToken !== token || idx >= items.length) return
+      const it = items[idx++]
+      if (it.kind === 'pause') {
+        this.activeTimer = window.setTimeout(
+          playNext,
+          Math.max(80, Math.round(it.jitteredMs)),
+        )
+        return
+      }
+      const rate = it.isSlow ? clamp(blockRate * 0.92, 0.84, 1.65) : blockRate
+      this.speakBrowserUtterance(it.speakText, rate, token, playNext)
     }
-    utt.rate = clamp(config.wpm / 115, 0.78, 1.5)
-    utt.pitch = config.pitch ?? 1.0
-    window.speechSynthesis.speak(utt)
+    playNext()
   }
 
   // =========================================================================
@@ -789,18 +806,18 @@ export class WpmDictationController {
           ? (block.targetTimeMs - this.browserBlockSpeechAccumMs) / totalPauses
           : 1.0
 
-      if (observedScale < 0.7 || observedScale > 1.5) {
+      if (observedScale < 0.65 || observedScale > 2.8) {
         const idealSpeech = Math.max(
           block.targetTimeMs * 0.4,
           block.targetTimeMs - block.totalJitteredPausesMs,
         )
         this.currentRate = clamp(
           this.currentRate * (this.browserBlockSpeechAccumMs / idealSpeech),
-          0.6,
+          0.90,
           1.8,
         )
       }
-      this.browserPauseCarryScale = clamp(observedScale, 0.7, 1.5)
+      this.browserPauseCarryScale = clamp(observedScale, 0.65, 3.4)
       this.currentPauseScale = this.browserPauseCarryScale
       this.lastCalibration = {
         blockIndex: this.blockIndex,
@@ -816,9 +833,27 @@ export class WpmDictationController {
         ),
       }
 
-      this.accumulatedElapsedMs += performance.now() - this.activeStartTimestamp
-      this.wordsCompletedBeforeBlock += block.wordCount
-      this.beginBrowserBlock(this.blockIndex + 1, token)
+      const elapsedBlockMs = performance.now() - this.activeStartTimestamp
+      const remainingPadMs =
+        block.totalJitteredPausesMs === 0 && elapsedBlockMs < block.targetTimeMs - 200
+          ? Math.min(4000, Math.round(block.targetTimeMs - elapsedBlockMs))
+          : 0
+
+      const advanceBlock = () => {
+        if (this.runToken !== token) return
+        this.accumulatedElapsedMs += performance.now() - this.activeStartTimestamp
+        this.wordsCompletedBeforeBlock += block.wordCount
+        this.beginBrowserBlock(this.blockIndex + 1, token)
+      }
+
+      if (remainingPadMs > 0) {
+        this.state = 'breathing'
+        this.activeBreakLabel = 'Target pacing gap'
+        this.emitProgress()
+        this.activeTimer = window.setTimeout(advanceBlock, remainingPadMs)
+      } else {
+        advanceBlock()
+      }
       return
     }
 
@@ -843,7 +878,7 @@ export class WpmDictationController {
     this.state = 'dictating'
     this.activeBreakLabel = ''
     const phraseRate = item.isSlow
-      ? clamp(this.currentRate * 0.9, 0.55, 1.8)
+      ? clamp(this.currentRate * 0.92, 0.84, 1.8)
       : this.currentRate
     const speakStart = performance.now()
     this.emitProgress()
