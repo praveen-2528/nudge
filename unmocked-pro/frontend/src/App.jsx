@@ -83,7 +83,7 @@ function App() {
 
   return (
     <>
-      {!isTestUI && !isNudgeRoute && !isStenoRoute && <RainBackground />}
+      {!isTestUI && !isNudgeRoute && <RainBackground />}
       {showUnmockedGlobalUI && <Navbar />}
 
       {/* Global Friends & Chat System */}

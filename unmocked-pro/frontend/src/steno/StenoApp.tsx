@@ -5,6 +5,7 @@ import { DictationStage } from './components/DictationStage'
 import { EvaluationStage } from './components/EvaluationStage'
 import { HistoryModal, RulesModal } from './components/Modals'
 import { SetupStage, type TestConfig } from './components/SetupStage'
+import { StenoLeavesOverlay } from './components/StenoLeavesOverlay'
 import { StepHeader, type WorkflowStage } from './components/StepHeader'
 import { TranscriptionStage } from './components/TranscriptionStage'
 import { SAMPLE_PASSAGES } from './data/samplePassages'
@@ -543,6 +544,10 @@ export default function StenoApp() {
 
   return (
     <div className="steno-app">
+      <StenoLeavesOverlay
+        isDark={isDark}
+        isActive={stage === 'dictating' || stage === 'transcribing'}
+      />
       <div className="app-shell">
         <StepHeader
           stage={stage}

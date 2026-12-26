@@ -43,11 +43,11 @@
   box-sizing: border-box;
 }
 
-body.steno-surface, .steno-app {
+body.steno-surface {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  background-color: var(--bg-page);
-  color: var(--text-primary);
+  background-color: #f7f5ed;
+  color: #18221b;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   background-image:
@@ -55,6 +55,16 @@ body.steno-surface, .steno-app {
     radial-gradient(circle at bottom left, rgba(226, 74, 51, 0.045), transparent 55%);
   background-attachment: fixed;
   transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.steno-app {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
 }
 
 .steno-app button,
@@ -210,9 +220,17 @@ body.steno-surface, .steno-app {
   min-width: 0;
 }
 
-/* Reusable cards & buttons */
+/* Reusable frosted glass cards & buttons (lets background falling leaves show cleanly) */
+.steno-app .card,
+.steno-app .stat-card,
+.steno-app .exam-bar,
+.steno-app .steno-subflow-bar {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
 .steno-app .card {
-  background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
@@ -766,55 +784,279 @@ body.steno-surface, .steno-app {
   }
 }
 
-.steno-app .wave-bars {
+/* Stenographer Acoustic Sanctuary Hero & 21-Bar Harmonics Visualizer */
+.steno-app .studio-visualizer-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 8px 0 12px;
+}
+
+.steno-app .studio-orb-wrap {
+  position: relative;
+  width: 126px;
+  height: 126px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 44px;
-  margin: 18px 0;
+  margin: 4px auto 12px;
 }
 
-.steno-app .wave-bar {
-  width: 6px;
-  height: 16px;
+.steno-app .studio-orb-core {
+  position: relative;
+  z-index: 3;
+  width: 70px;
+  height: 70px;
   border-radius: 999px;
-  background: #6fa079;
-  transition: height 0.2s ease;
+  background: linear-gradient(145deg, #2d4232 0%, #4e7355 55%, #6fa079 100%);
+  color: #f7f5ee;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px rgba(111, 160, 121, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.25);
+  transition: transform 0.35s ease, background 0.35s ease, box-shadow 0.35s ease;
 }
 
-.steno-app .wave-bars.speaking .wave-bar {
-  animation: waveBounce 0.9s ease-in-out infinite;
+.steno-app .studio-halo {
+  position: absolute;
+  inset: 14px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(111, 160, 121, 0.32) 0%, rgba(111, 160, 121, 0) 72%);
+  z-index: 1;
+  transition: transform 0.4s ease, opacity 0.4s ease;
 }
 
-.steno-app .wave-bars.speaking .wave-bar:nth-child(2) {
-  animation-delay: 0.12s;
-}
-.steno-app .wave-bars.speaking .wave-bar:nth-child(3) {
-  animation-delay: 0.24s;
-}
-.steno-app .wave-bars.speaking .wave-bar:nth-child(4) {
-  animation-delay: 0.36s;
-}
-.steno-app .wave-bars.speaking .wave-bar:nth-child(5) {
-  animation-delay: 0.48s;
-}
-.steno-app .wave-bars.speaking .wave-bar:nth-child(6) {
-  animation-delay: 0.2s;
-}
-.steno-app .wave-bars.speaking .wave-bar:nth-child(7) {
-  animation-delay: 0.32s;
+.steno-app .studio-ripple {
+  position: absolute;
+  inset: 22px;
+  border-radius: 999px;
+  border: 2px solid rgba(143, 214, 165, 0.52);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
 }
 
-@keyframes waveBounce {
+.steno-app .studio-orb-wrap.state-dictating .studio-ripple-1,
+.steno-app .studio-orb-wrap.state-intro .studio-ripple-1 {
+  animation: acousticRipple 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.steno-app .studio-orb-wrap.state-dictating .studio-ripple-2,
+.steno-app .studio-orb-wrap.state-intro .studio-ripple-2 {
+  animation: acousticRipple 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite 1.05s;
+}
+
+.steno-app .studio-orb-wrap.state-dictating .studio-orb-core,
+.steno-app .studio-orb-wrap.state-intro .studio-orb-core {
+  animation: orbSpeakPulse 1.4s ease-in-out infinite;
+}
+
+.steno-app .studio-orbit-ring {
+  position: absolute;
+  inset: 8px;
+  border-radius: 999px;
+  border: 1.5px dashed rgba(143, 214, 165, 0.28);
+  opacity: 0.45;
+  z-index: 2;
+}
+
+.steno-app .studio-orbit-ring::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #8fd6a5;
+  box-shadow: 0 0 10px #8fd6a5;
+  transform: translateX(-50%);
+  opacity: 0;
+}
+
+.steno-app .studio-orb-wrap.state-calibrating .studio-orbit-ring,
+.steno-app .studio-orb-wrap.state-dictating .studio-orbit-ring {
+  opacity: 1;
+  border-color: rgba(143, 214, 165, 0.5);
+  animation: orbitSweep 6s linear infinite;
+}
+
+.steno-app .studio-orb-wrap.state-calibrating .studio-orbit-ring {
+  animation-duration: 2.2s;
+  border-style: solid;
+  border-color: rgba(143, 214, 165, 0.16);
+  border-top-color: #8fd6a5;
+}
+
+.steno-app .studio-orb-wrap.state-calibrating .studio-orbit-ring::after,
+.steno-app .studio-orb-wrap.state-dictating .studio-orbit-ring::after {
+  opacity: 1;
+}
+
+.steno-app .studio-zen-ring {
+  position: absolute;
+  inset: 14px;
+  border-radius: 999px;
+  border: 2px solid rgba(224, 163, 67, 0);
+  opacity: 0;
+  z-index: 2;
+}
+
+.steno-app .studio-orb-wrap.state-breathing .studio-zen-ring {
+  opacity: 1;
+  border-color: rgba(224, 163, 67, 0.55);
+  animation: zenBreathe 2.4s ease-in-out infinite;
+}
+
+.steno-app .studio-orb-wrap.state-breathing .studio-orb-core {
+  background: linear-gradient(145deg, #5e4418 0%, #b7791f 60%, #e0a343 100%);
+  box-shadow: 0 8px 26px rgba(224, 163, 67, 0.34);
+  transform: scale(0.95);
+}
+
+.steno-app .studio-orb-wrap.state-paused .studio-orb-core {
+  background: linear-gradient(145deg, #3c3525 0%, #8a6421 100%);
+  box-shadow: 0 4px 14px rgba(224, 163, 67, 0.22);
+  opacity: 0.9;
+}
+
+.steno-app .studio-orb-wrap.state-completed .studio-orb-core {
+  background: linear-gradient(145deg, #1f5c3a 0%, #2f7d53 55%, #4ea876 100%);
+  box-shadow: 0 10px 30px rgba(78, 168, 118, 0.45);
+  transform: scale(1.06);
+}
+
+.steno-app .studio-phase-caption {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #b4dfbd;
+  margin-bottom: 12px;
+  letter-spacing: 0.01em;
+  text-align: center;
+}
+
+.steno-app .wave-spectrum {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 44px;
+  margin: 2px 0 8px;
+}
+
+.steno-app .wave-spectrum-bar {
+  width: 4.5px;
+  height: 36px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #a3d9af 0%, #4e7355 100%);
+  transform: scaleY(0.18);
+  opacity: 0.42;
+  transition: transform 0.28s ease, opacity 0.28s ease, background 0.28s ease;
+  will-change: transform;
+}
+
+.steno-app .wave-spectrum.speaking .wave-spectrum-bar {
+  opacity: 0.96;
+  animation: waveHarmonic 0.92s ease-in-out infinite var(--bar-delay, 0s);
+}
+
+.steno-app .wave-spectrum.breathing .wave-spectrum-bar {
+  background: linear-gradient(180deg, #fcd34d 0%, #b7791f 100%);
+  opacity: 0.72;
+  animation: waveCalmBreathe 2.1s ease-in-out infinite var(--bar-delay, 0s);
+}
+
+.steno-app .wave-spectrum.calibrating .wave-spectrum-bar {
+  opacity: 0.65;
+  animation: waveCalibrate 1.25s ease-in-out infinite var(--bar-delay, 0s);
+}
+
+.steno-app .wave-spectrum.done .wave-spectrum-bar {
+  background: linear-gradient(180deg, #8fd6a5 0%, #2f7d53 100%);
+  transform: scaleY(calc(0.24 + var(--bar-scale, 0.5) * 0.28));
+  opacity: 0.85;
+}
+
+@keyframes acousticRipple {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.72);
+    opacity: 0;
+  }
+}
+
+@keyframes orbSpeakPulse {
   0%,
   100% {
-    height: 12px;
-    opacity: 0.6;
+    transform: scale(1);
   }
   50% {
-    height: 40px;
-    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes orbitSweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes zenBreathe {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0.95;
+  }
+}
+
+@keyframes waveHarmonic {
+  0%,
+  100% {
+    transform: scaleY(calc(0.2 + var(--bar-scale, 0.5) * 0.16));
+  }
+  50% {
+    transform: scaleY(calc(0.32 + var(--bar-scale, 0.5) * 0.78));
+  }
+}
+
+@keyframes waveCalmBreathe {
+  0%,
+  100% {
+    transform: scaleY(0.18);
+  }
+  50% {
+    transform: scaleY(calc(0.22 + var(--bar-scale, 0.5) * 0.26));
+  }
+}
+
+@keyframes waveCalibrate {
+  0%,
+  100% {
+    transform: scaleY(0.16);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scaleY(0.58);
+    opacity: 0.85;
+  }
+}
+
+@keyframes beadShimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
   }
 }
 
@@ -824,7 +1066,7 @@ body.steno-surface, .steno-app {
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
-  margin: 6px 0;
+  margin: 4px 0;
 }
 
 .steno-app .studio-subclock {
@@ -839,14 +1081,47 @@ body.steno-surface, .steno-app {
   height: 10px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.12);
-  overflow: hidden;
-  margin-bottom: 20px;
+  overflow: visible;
+  margin-bottom: 22px;
+  position: relative;
 }
 
 .steno-app .progress-fill {
+  position: relative;
   height: 100%;
-  background: linear-gradient(90deg, #4e7355 0%, #6fa079 55%, #8fd6a5 100%);
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4e7355 0%, #6fa079 50%, #8fd6a5 100%);
+  background-size: 200% 100%;
   transition: width 0.25s linear;
+}
+
+.steno-app .progress-fill.active {
+  animation: beadShimmer 2.8s linear infinite;
+}
+
+.steno-app .progress-bead {
+  position: absolute;
+  right: -5px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #d9f5e1;
+  border: 2px solid #4e7355;
+  box-shadow: 0 0 12px rgba(143, 214, 165, 0.85);
+  transform: translateY(-50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .steno-app .studio-ripple,
+  .steno-app .studio-orbit-ring,
+  .steno-app .studio-orb-core,
+  .steno-app .studio-zen-ring,
+  .steno-app .wave-spectrum-bar,
+  .steno-app .progress-fill,
+  .steno-app .pulse-dot {
+    animation: none !important;
+  }
 }
 
 .steno-app .studio-stats {
@@ -1379,7 +1654,14 @@ body.steno-surface, .steno-app {
 }
 
 /* Deep Sage Theme Support (Synced with UnMocked Navbar data-theme='deepsage') */
-[data-theme='deepsage'] body.steno-surface,
+[data-theme='deepsage'] body.steno-surface {
+  background-color: #121814;
+  color: #f7f5ee;
+  background-image:
+    radial-gradient(circle at top right, rgba(111, 160, 121, 0.12), transparent 52%),
+    radial-gradient(circle at bottom left, rgba(255, 87, 61, 0.06), transparent 55%);
+}
+
 [data-theme='deepsage'] .steno-app {
   --bg-page: #121814;
   --bg-card: #1a221d;
@@ -1416,9 +1698,15 @@ body.steno-surface, .steno-app {
 
   --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
-  background-image:
-    radial-gradient(circle at top right, rgba(111, 160, 121, 0.12), transparent 52%),
-    radial-gradient(circle at bottom left, rgba(255, 87, 61, 0.06), transparent 55%);
+}
+
+[data-theme='deepsage'] .steno-app .card,
+[data-theme='deepsage'] .steno-app .stat-card,
+[data-theme='deepsage'] .steno-app .exam-bar,
+[data-theme='deepsage'] .steno-app .steno-subflow-bar {
+  background: rgba(26, 34, 29, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 [data-theme='deepsage'] .steno-app .top-header {

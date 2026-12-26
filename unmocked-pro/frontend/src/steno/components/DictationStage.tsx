@@ -1,12 +1,15 @@
 import {
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   Clock,
   Eye,
   EyeOff,
+  Mic,
   Pause,
   Play,
   RotateCcw,
+  Volume2,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -139,6 +142,14 @@ export function DictationStage({
           </span>
         </div>
 
+        <div className="studio-orb-wrap state-breathing" aria-hidden="true">
+          <span className="studio-halo" />
+          <span className="studio-zen-ring" />
+          <div className="studio-orb-core">
+            <Clock size={30} />
+          </div>
+        </div>
+
         <p className="studio-lead-text">
           Read through your shorthand notes and check outlines before typing starts.
         </p>
@@ -172,10 +183,14 @@ export function DictationStage({
 
   const isSpeaking =
     progress.state === 'dictating' || progress.state === 'intro'
-  const isActiveDictation =
-    isSpeaking ||
-    progress.state === 'breathing' ||
-    progress.state === 'calibrating'
+  const isBreathing = progress.state === 'breathing'
+  const isCalibrating = progress.state === 'calibrating'
+  const isActiveDictation = isSpeaking || isBreathing || isCalibrating
+
+  const SPECTRUM_WEIGHTS = [
+    0.26, 0.36, 0.48, 0.62, 0.78, 0.9, 0.72, 0.96, 0.84, 1.0, 0.88,
+    1.0, 0.84, 0.96, 0.72, 0.9, 0.78, 0.62, 0.48, 0.36, 0.26,
+  ]
 
   return (
     <section className="dictation-studio" aria-label="Live WPM Dictation">
@@ -209,17 +224,64 @@ export function DictationStage({
         </span>
       </div>
 
-      <div
-        className={`wave-bars ${isSpeaking ? 'speaking' : ''}`}
-        aria-hidden="true"
-      >
-        <div className="wave-bar" />
-        <div className="wave-bar" />
-        <div className="wave-bar" />
-        <div className="wave-bar" />
-        <div className="wave-bar" />
-        <div className="wave-bar" />
-        <div className="wave-bar" />
+      {/* Concentric Stenographer Acoustic Sanctuary & Harmonics Visualizer */}
+      <div className="studio-visualizer-stage" aria-hidden="true">
+        <div className={`studio-orb-wrap state-${progress.state}`}>
+          <span className="studio-halo" />
+          <span className="studio-ripple studio-ripple-1" />
+          <span className="studio-ripple studio-ripple-2" />
+          <span className="studio-orbit-ring" />
+          <span className="studio-zen-ring" />
+          <div className="studio-orb-core">
+            {progress.state === 'completed' ? (
+              <CheckCircle2 size={32} />
+            ) : progress.state === 'paused' ? (
+              <Pause size={30} />
+            ) : isBreathing ? (
+              <Clock size={30} />
+            ) : isCalibrating ? (
+              <Volume2 size={30} />
+            ) : (
+              <Mic size={30} />
+            )}
+          </div>
+        </div>
+
+        <div className="studio-phase-caption">
+          {progress.state === 'calibrating' && 'Tuning voice pacing & pause intervals...'}
+          {progress.state === 'intro' && 'Dictation announcement starting...'}
+          {progress.state === 'dictating' && `Speaking phrase cleanly at ${config.wpm} WPM`}
+          {progress.state === 'breathing' && `Phrase Gap — Breathe & finish stroke (${progress.activeBreakLabel || 'Pause'})`}
+          {progress.state === 'paused' && 'Paused — resume when ready'}
+          {progress.state === 'completed' && 'Dictation finished smoothly'}
+          {progress.state === 'idle' && 'Initializing studio audio...'}
+          {progress.state === 'error' && 'Audio engine interrupted'}
+        </div>
+
+        <div
+          className={`wave-spectrum ${
+            isSpeaking
+              ? 'speaking'
+              : isBreathing
+                ? 'breathing'
+                : isCalibrating
+                  ? 'calibrating'
+                  : progress.state === 'completed'
+                    ? 'done'
+                    : ''
+          }`}
+        >
+          {SPECTRUM_WEIGHTS.map((weight, i) => (
+            <div
+              key={i}
+              className="wave-spectrum-bar"
+              style={{
+                ['--bar-scale' as string]: weight,
+                ['--bar-delay' as string]: `${((i % 7) * 0.09).toFixed(2)}s`,
+              }}
+            />
+          ))}
+        </div>
       </div>
 
       <div className="studio-clock">
@@ -231,7 +293,12 @@ export function DictationStage({
       </div>
 
       <div className="progress-track" aria-label="Dictation progress">
-        <div className="progress-fill" style={{ width: `${pct}%` }} />
+        <div
+          className={`progress-fill ${isActiveDictation ? 'active' : ''}`}
+          style={{ width: `${pct}%` }}
+        >
+          {pct > 2 && <span className="progress-bead" />}
+        </div>
       </div>
 
       <div className="studio-stats">
