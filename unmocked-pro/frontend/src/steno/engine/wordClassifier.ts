@@ -278,22 +278,17 @@ export function classifyWordPair(
     return { kind: 'abbreviation' }
   }
 
-  // 5. ALL CAPS on a non-exact word still flags ALL CAPS or Substitution cleanly
-  if (typed.isAllCaps && !master.isAllCaps) {
-    return { kind: 'all_caps' }
-  }
-
-  // 6. Singular / Plural slip (Half mistake 0.5)
+  // 5. Singular / Plural slip (Half mistake 0.5)
   if (isSingularPluralPair(m, t)) {
     return { kind: 'singular_plural' }
   }
 
-  // 7. Apostrophe-only difference (e.g., India's -> Indias, don't -> dont) (Half mistake 0.5)
+  // 6. Apostrophe-only difference (e.g., India's -> Indias, don't -> dont) (Half mistake 0.5)
   if (isApostropheOnlyDifference(m, t)) {
     return { kind: 'apostrophe' }
   }
 
-  // 8. Spelling mistake vs Full substitution
+  // 7. Spelling mistake vs Full substitution
   if (isLikelySpellingMistake(m, t)) {
     return { kind: 'spelling' }
   }

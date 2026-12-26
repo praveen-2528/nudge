@@ -132,14 +132,14 @@ export function DictationStage({
         <div className="studio-top">
           <span className="live-badge done">
             <Clock size={14} />
-            Dictation Completed — Shorthand Reading Phase
+            Dictation Completed &mdash; Shorthand Reading Phase
           </span>
-          <span style={{ color: '#94a3b8', fontSize: '0.86rem' }}>
-            {GRADE_SPECS[config.grade].label} • {config.wpm} WPM
+          <span className="studio-meta-text">
+            {GRADE_SPECS[config.grade].label} &bull; {config.wpm} WPM
           </span>
         </div>
 
-        <p style={{ textAlign: 'center', color: '#cbd5e1', marginBottom: 4 }}>
+        <p className="studio-lead-text">
           Read through your shorthand notes and check outlines before typing starts.
         </p>
 
@@ -203,9 +203,9 @@ export function DictationStage({
           {progress.state === 'idle' && 'Preparing Audio...'}
         </span>
 
-        <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>
-          {progress.engineMode === 'ssml-wav' ? 'SSML WAV' : 'Browser Voice'} •{' '}
-          {GRADE_SPECS[config.grade].label} • {progress.totalWords} words
+        <span className="studio-meta-text">
+          {progress.engineMode === 'ssml-wav' ? 'SSML WAV' : 'Browser Voice'} &bull;{' '}
+          {GRADE_SPECS[config.grade].label} &bull; {progress.totalWords} words
         </span>
       </div>
 
@@ -242,7 +242,7 @@ export function DictationStage({
           </div>
         </div>
         <div className="studio-stat-box">
-          <div className="studio-stat-label">Pause Scale [0.7–1.5]</div>
+          <div className="studio-stat-label">Gap Scale (WPM)</div>
           <div className="studio-stat-val">
             {progress.currentPauseScale.toFixed(2)}×
           </div>
@@ -256,14 +256,7 @@ export function DictationStage({
       </div>
 
       {progress.lastCalibration && (
-        <div
-          style={{
-            textAlign: 'center',
-            fontSize: '0.78rem',
-            color: '#94a3b8',
-            marginBottom: 14,
-          }}
-        >
+        <div className="studio-calibration-note">
           Block {progress.lastCalibration.blockIndex + 1} Calibration:{' '}
           <strong>
             {(progress.lastCalibration.speechTimeMs / 1000).toFixed(2)}s
@@ -282,38 +275,34 @@ export function DictationStage({
       )}
 
       {progress.errorMessage ? (
-        <div
-          className="cue-box"
-          style={{ borderColor: '#ef4444', color: '#fecaca' }}
-        >
+        <div className="cue-box cue-box-error">
           <strong>{progress.errorMessage}</strong>
         </div>
       ) : (
         <div className="cue-box">
           {progress.state === 'completed' ? (
             <>
-              <strong style={{ color: '#6ee7b7' }}>
+              <strong className="studio-done-heading">
                 All {progress.totalWords} words have been dictated!
               </strong>
-              <span style={{ fontSize: '0.84rem', color: '#cbd5e1' }}>
+              <span className="studio-cue-subtext">
                 Place your shorthand pad beside your keyboard and click below when ready to start the transcription timer.
               </span>
             </>
           ) : showCue ? (
-            <span style={{ fontSize: '0.96rem', color: '#e2e8f0' }}>
+            <span className="studio-cue-live">
               &ldquo;{progress.currentChunkText || '...'}&rdquo;
             </span>
           ) : (
-            <span style={{ fontSize: '0.84rem', color: '#94a3b8' }}>
-              Master passage hidden (Exam Hall Mode) — focus on taking shorthand notes.
+            <span className="studio-cue-muted">
+              Master passage hidden (Exam Hall Mode) &mdash; focus on taking shorthand notes.
             </span>
           )}
 
           {progress.state !== 'completed' && (
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
-              style={{ color: '#93c5fd' }}
+              className="btn btn-ghost btn-sm studio-peek-btn"
               onClick={() => setShowCue((v) => !v)}
             >
               {showCue ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -378,8 +367,7 @@ export function DictationStage({
 
         <button
           type="button"
-          className="btn btn-ghost"
-          style={{ color: '#cbd5e1' }}
+          className="btn btn-ghost studio-back-btn"
           onClick={() => {
             controllerRef.current?.stop()
             onBackToSetup()

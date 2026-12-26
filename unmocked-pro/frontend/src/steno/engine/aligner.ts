@@ -201,10 +201,13 @@ export function alignTokens(
         }
       }
 
-      // Transition: Add typed[j]
+      // Transition: Add typed[j] (tiny tie-breaker 0.99 when adjacent duplicate so repetitions don't shift neighboring words)
       if (j < T) {
         const nextIdx = rowBase + (j + 1)
-        const nextCost = cur + 1.0
+        const isAdjacentDuplicate =
+          (j > 0 && typed[j].coreLower === typed[j - 1].coreLower) ||
+          (j + 1 < T && typed[j].coreLower === typed[j + 1].coreLower)
+        const nextCost = cur + (isAdjacentDuplicate ? 0.99 : 1.0)
         if (nextCost < dp[nextIdx]) {
           dp[nextIdx] = nextCost
           action[nextIdx] = 2

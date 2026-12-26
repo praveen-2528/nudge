@@ -1,9 +1,9 @@
 import { DOT_ABBREVIATIONS } from './dictionaries'
 import type { ParsedToken } from './types'
 
-const SENTENCE_END_CHARS = new Set(['.', '?', '!', '।'])
+const SENTENCE_END_CHARS = new Set(['.', '?', '!', '।', '॥'])
 const LEADING_PUNCT_RE = /^["'“‘(\[{]+/
-const TRAILING_PUNCT_RE = /[.,?!;:।"'”’)\]}]+$/
+const TRAILING_PUNCT_RE = /[.,?!;:।॥…"'”’)\]}]+$/
 
 /**
  * Normalizes smart quotes, non-breaking spaces, and Unicode dashes

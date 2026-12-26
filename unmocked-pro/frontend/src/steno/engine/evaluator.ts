@@ -191,6 +191,50 @@ export function evaluateTranscription(
       countsByCategory.acceptable_variation += 1
       segErrors.push(acceptItem)
 
+      // Check capitalization on non-numeric acceptable phrases (e.g. "All right" vs "alright")
+      const mFirst = mSlice[0]
+      const tFirst = tSlice[0]
+      if (
+        mFirst.hasLetters &&
+        tFirst.hasLetters &&
+        !mFirst.isNumericToken &&
+        !tFirst.isNumericToken
+      ) {
+        if (startsWithUpper(mFirst.core) && startsWithLower(tFirst.core)) {
+          const capItem: ErrorItem = {
+            id: nextId(),
+            severity: 'half',
+            category: 'capitalization',
+            penalty: 0.5,
+            masterText: mFirst.raw,
+            typedText: tFirst.raw,
+            masterIndex: mFirst.index,
+            typedIndex: tFirst.index,
+            explanation: mFirst.isSentenceStart
+              ? `Small letter at start of sentence ("${tFirst.core}" instead of "${mFirst.core}")`
+              : `Missing capital letter on "${mFirst.core}"`,
+          }
+          countsByCategory.capitalization += 1
+          errors.push(capItem)
+          segErrors.push(capItem)
+        } else if (startsWithLower(mFirst.core) && startsWithUpper(tFirst.core)) {
+          const capItem: ErrorItem = {
+            id: nextId(),
+            severity: 'half',
+            category: 'capitalization',
+            penalty: 0.5,
+            masterText: mFirst.raw,
+            typedText: tFirst.raw,
+            masterIndex: mFirst.index,
+            typedIndex: tFirst.index,
+            explanation: `Unnecessary capital letter on "${tFirst.core}" (expected "${mFirst.core}")`,
+          }
+          countsByCategory.capitalization += 1
+          errors.push(capItem)
+          segErrors.push(capItem)
+        }
+      }
+
       // Check sentence-end punctuation on the last token of each span
       const mLast = mSlice[mSlice.length - 1]
       const tLast = tSlice[tSlice.length - 1]

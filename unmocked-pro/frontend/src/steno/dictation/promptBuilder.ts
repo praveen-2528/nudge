@@ -141,9 +141,9 @@ export function buildStenoPassagePrompt(params: StenoPromptParams): string {
         `  4) \`¶\`  -> Start every new paragraph (after the first) with \`¶ \` on a new double-newline block (${pauseMs.paragraph}ms).`,
         `  5) Optional \`~word~\` for rare/difficult proper nouns or complex figures that should be spoken slightly slower.`,
         params.language === 'en'
-          ? `  6) Optional \`{Rs.=rupees}\` pronunciation aliases when shorthand evaluates written abbreviations ("Rs.", "Dr.") while speaking the expanded form.`
+          ? `  6) Write abbreviations cleanly as standard words/forms matching how they should be transcribed (avoid hidden bracketed aliases so the listener is never penalized for spelling what they hear).`
           : `  6) Keep Devanagari numerals or Hindi words crisp without English annotations.`,
-        `  Example style: "Honourable Speaker Sir, | I rise to place | before this House | the annual report | on rural connectivity, || which demonstrates steady progress | across all districts. |||\\n\\n¶ In the second quarter, | allocations of {Rs.=rupees} 500 crore | were disbursed cleanly | without any delay. |||"`,
+        `  Example style: "Honourable Speaker Sir, | I rise to place | before this House | the annual report | on rural connectivity, || which demonstrates steady progress | across all districts. |||\\n\\n¶ In the second quarter, | allocations of rupees 500 crore | were disbursed cleanly | without any delay. |||"`,
       ].join('\n')
     : [
         `TEXT FORMATTING:`,

@@ -312,19 +312,19 @@ export function EvaluationStage({
             >
               <div className="diff-legend" style={{ marginBottom: 0 }}>
                 <span className="legend-item">
-                  <span className="legend-swatch" style={{ background: '#fee2e2', border: '1px solid #ef4444' }} />
+                  <span className="legend-swatch swatch-full" />
                   Full Mistake / Omission (1.0)
                 </span>
                 <span className="legend-item">
-                  <span className="legend-swatch" style={{ background: '#fffbeb', border: '1px solid #d97706' }} />
+                  <span className="legend-swatch swatch-half" />
                   Half Mistake (0.5)
                 </span>
                 <span className="legend-item">
-                  <span className="legend-swatch" style={{ background: '#ede9fe', border: '1px solid #7c3aed' }} />
+                  <span className="legend-swatch swatch-addition" />
                   Addition / Repetition (1.0)
                 </span>
                 <span className="legend-item">
-                  <span className="legend-swatch" style={{ background: '#e0f2fe', border: '1px solid #0284c7' }} />
+                  <span className="legend-swatch swatch-acceptable" />
                   Accepted Variation (0.0)
                 </span>
               </div>
@@ -527,6 +527,9 @@ export function EvaluationStage({
                   ['substitution', 'Substitution'],
                   ['addition', 'Addition'],
                   ['repetition', 'Repetition'],
+                  ['abbreviation', 'Abbreviation'],
+                  ['all_caps', 'ALL CAPS'],
+                  ['incomplete', 'Incomplete'],
                   ['spelling', 'Spelling'],
                   ['capitalization', 'Capitalization'],
                   ['punctuation', 'Punctuation'],

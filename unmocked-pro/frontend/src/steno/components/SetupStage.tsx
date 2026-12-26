@@ -385,14 +385,13 @@ export function SetupStage({
   }
 
   const loadSampleAndOpenPaste = (sample: (typeof SAMPLE_PASSAGES)[number]) => {
-    const sampleWords = parseSymbolPassage(sample.text, sample.recommendedWpm, () => 0.5).totalWords
+    const activeWpm = config.wpm || sample.recommendedWpm
+    const sampleWords = parseSymbolPassage(sample.text, activeWpm, () => 0.5).totalWords
     onChange({
       masterText: sample.text,
       passageTitle: sample.title,
-      grade: sample.recommendedGrade,
-      wpm: sample.recommendedWpm,
       targetWords: sampleWords,
-      dictationMinutes: Math.max(0.5, Math.round((sampleWords / sample.recommendedWpm) * 10) / 10),
+      dictationMinutes: Math.max(0.5, Math.round((sampleWords / activeWpm) * 10) / 10),
     })
     setSetupStep('prompt')
   }

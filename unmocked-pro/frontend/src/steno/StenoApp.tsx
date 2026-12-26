@@ -94,6 +94,7 @@ export default function StenoApp() {
   const [evalResult, setEvalResult] = useState<EvaluationResult | null>(null)
   const [currentRecordId, setCurrentRecordId] = useState<string | null>(null)
   const [activeSubmissionMeta, setActiveSubmissionMeta] = useState<{
+    createdAt: string
     timedOut: boolean
     timeUsedSeconds: number
     allottedTimeSeconds: number
@@ -356,9 +357,10 @@ export default function StenoApp() {
         opts,
       )
       const recordId = `attempt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      const createdAt = new Date().toISOString()
       const record: AttemptRecord = {
         id: recordId,
-        createdAt: new Date().toISOString(),
+        createdAt,
         passageTitle: config.passageTitle || 'Custom Passage',
         masterText: config.masterText,
         typedText: payload.typedText,
@@ -368,6 +370,7 @@ export default function StenoApp() {
 
       setTypedText(payload.typedText)
       setActiveSubmissionMeta({
+        createdAt,
         timedOut: payload.timedOut,
         timeUsedSeconds: payload.timeUsedSeconds,
         allottedTimeSeconds: payload.allottedTimeSeconds,
@@ -419,7 +422,7 @@ export default function StenoApp() {
       if (currentRecordId) {
         const updatedRecord: AttemptRecord = {
           id: currentRecordId,
-          createdAt: new Date().toISOString(),
+          createdAt: activeSubmissionMeta?.createdAt ?? new Date().toISOString(),
           passageTitle: config.passageTitle || 'Custom Passage',
           masterText: config.masterText,
           typedText,
@@ -472,6 +475,7 @@ export default function StenoApp() {
     setEvalResult(rec.result)
     setCurrentRecordId(rec.id)
     setActiveSubmissionMeta({
+      createdAt: rec.createdAt,
       timedOut: Boolean(rec.result.options.timedOut),
       timeUsedSeconds: rec.result.timeUsedSeconds ?? 0,
       allottedTimeSeconds: rec.result.allottedTimeSeconds ?? 0,
@@ -603,6 +607,7 @@ export default function StenoApp() {
           {stage === 'transcribing' && (
             <TranscriptionStage
               config={config}
+              userId={authUser?.id}
               initialTypedText={typedText}
               onBackToSetup={() => setStage('setup')}
               onSubmitTranscription={handleSubmitTranscription}

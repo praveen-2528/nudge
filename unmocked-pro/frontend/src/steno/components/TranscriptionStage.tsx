@@ -15,6 +15,7 @@ import type { TestConfig } from './SetupStage'
 
 interface TranscriptionStageProps {
   config: TestConfig
+  userId?: string | number | null
   initialTypedText?: string
   onBackToSetup: () => void
   onSubmitTranscription: (payload: {
@@ -25,8 +26,13 @@ interface TranscriptionStageProps {
   }) => void
 }
 
+function typingDraftKey(userId?: string | number | null): string {
+  return userId ? `ssc_steno_typing_draft_v1:${userId}` : 'ssc_steno_typing_draft_v1'
+}
+
 export function TranscriptionStage({
   config,
+  userId,
   initialTypedText = '',
   onBackToSetup,
   onSubmitTranscription,
@@ -53,11 +59,50 @@ export function TranscriptionStage({
     ],
   )
 
-  const [typedText, setTypedText] = useState(initialTypedText)
+  const draftKey = typingDraftKey(userId)
+
+  const [typedText, setTypedText] = useState(() => {
+    if (initialTypedText) return initialTypedText
+    try {
+      const savedRaw = localStorage.getItem(draftKey)
+      if (!savedRaw) return ''
+      const parsed = JSON.parse(savedRaw) as { title?: string; text?: string }
+      if (parsed.title === config.passageTitle && typeof parsed.text === 'string') {
+        return parsed.text
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return ''
+  })
   const [remainingSeconds, setRemainingSeconds] = useState(allottedSeconds)
   const [fontSizePx, setFontSizePx] = useState(16)
   const [pasteNotice, setPasteNotice] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
+
+  const clearTypingDraft = () => {
+    try {
+      localStorage.removeItem(draftKey)
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  useEffect(() => {
+    try {
+      if (typedText) {
+        localStorage.setItem(
+          draftKey,
+          JSON.stringify({ title: config.passageTitle, text: typedText }),
+        )
+      } else {
+        localStorage.removeItem(draftKey)
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [draftKey, config.passageTitle, typedText])
 
   const startTimestampRef = useRef<number>(Date.now())
   const latestTextRef = useRef<string>(typedText)
@@ -81,6 +126,7 @@ export function TranscriptionStage({
       if (leftSec <= 0) {
         submittedRef.current = true
         window.clearInterval(interval)
+        clearTypingDraft()
         onSubmitTranscription({
           typedText: latestTextRef.current,
           timedOut: true,
@@ -115,6 +161,7 @@ export function TranscriptionStage({
         Math.round((Date.now() - startTimestampRef.current) / 1000),
       ),
     )
+    clearTypingDraft()
     onSubmitTranscription({
       typedText,
       timedOut: false,
@@ -176,7 +223,13 @@ export function TranscriptionStage({
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            onClick={onBackToSetup}
+            onClick={() => {
+              if (typedWordCount > 0) setCancelConfirmOpen(true)
+              else {
+                clearTypingDraft()
+                onBackToSetup()
+              }
+            }}
           >
             <ArrowLeft size={15} />
             Cancel
@@ -274,6 +327,40 @@ export function TranscriptionStage({
                 onClick={handleFinalSubmit}
               >
                 Confirm &amp; Evaluate
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {cancelConfirmOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Discard transcription draft">
+          <div className="modal-card" style={{ maxWidth: 440 }}>
+            <div className="modal-header">
+              <h2 className="card-title">Leave Transcription?</h2>
+            </div>
+            <div className="modal-body">
+              <p style={{ margin: 0, fontSize: '0.92rem' }}>
+                You have already typed <strong>{typedWordCount} words</strong>. Leaving now will discard this transcript and return to Setup.
+              </p>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setCancelConfirmOpen(false)}
+              >
+                Keep Typing
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => {
+                  clearTypingDraft()
+                  onBackToSetup()
+                }}
+              >
+                Discard &amp; Exit
               </button>
             </div>
           </div>
